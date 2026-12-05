@@ -43,6 +43,8 @@ func main() {
 	pbxPhones := flag.String("pbx-phones", "loopback/%s/phones", "the dial string of a phone, %s the number: a carrier's gateway (sofia/gateway/carrier/%s) or, without one, the PBX's test phones")
 	pbxRecords := flag.String("pbx-records", "/var/lib/freeswitch/recordings", "where FreeSWITCH writes recordings")
 	pbxLocal := flag.String("pbx-records-local", "", "the same directory as the service sees it (a shared volume); empty — recordings are not uploaded")
+	matching := flag.Bool("robot", true, "answer the Matching system's requests: the dispatch robot on the engine's queries and OSRM")
+	zoneName := flag.String("zone", "America/Chicago", "the company's time zone: the robot's speed of the night")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	secret := os.Getenv("FARELINE_JWT_SECRET")
@@ -63,6 +65,14 @@ func main() {
 		os.Exit(2)
 	}
 	s.TestAuth = *testAuth
+	if *matching {
+		zone, err := time.LoadLocation(*zoneName)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fareline-integrations: --zone:", err)
+			os.Exit(2)
+		}
+		withRobot(s, *osrm, zone)
+	}
 	if *pbxAddr != "" {
 		p := newPBX(s, *pbxTenant, *pbxAddr, os.Getenv("FARELINE_ESL_PASSWORD"), *pbxAgents, *pbxPhones, *pbxRecords, *pbxLocal)
 		withPBX(s, p)
