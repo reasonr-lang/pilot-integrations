@@ -17,7 +17,9 @@ import (
 
 // stripeStub is the part of the Stripe API the service calls, as Stripe's
 // test mode answers for its test payment methods: pm_card_chargeDeclined
-// is declined when attached, pm_card_visa_chargeDeclined when charged.
+// is declined when attached, pm_card_visa_chargeDeclined when charged. A
+// payment intent is a hold (a manual capture) or a charge captured at
+// once.
 type stripeStub struct {
 	*httptest.Server
 	mu       sync.Mutex
@@ -27,6 +29,7 @@ type stripeStub struct {
 	idem     map[string]int    // Idempotency-Key → calls
 	cancels  []string
 	captured map[string]string
+	owners   []string // the customers' metadata: "rider r1", "driver d1"
 }
 
 func newStripeStub(t *testing.T) *stripeStub {
@@ -50,7 +53,12 @@ func newStripeStub(t *testing.T) *stripeStub {
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 		switch {
 		case r.URL.Path == "/v1/customers":
-			fmt.Fprintf(w, `{"id":"cus_stub_%d","metadata":{"rider":%q}}`, s.n, r.Form.Get("metadata[rider]"))
+			for _, k := range []string{"rider", "driver"} {
+				if v := r.Form.Get("metadata[" + k + "]"); v != "" {
+					s.owners = append(s.owners, k+" "+v)
+				}
+			}
+			fmt.Fprintf(w, `{"id":"cus_stub_%d"}`, s.n)
 		case len(parts) == 4 && parts[1] == "payment_methods" && parts[3] == "attach":
 			if parts[2] == "pm_card_chargeDeclined" {
 				card(w, http.StatusPaymentRequired, "Your card was declined.")
@@ -62,14 +70,18 @@ func newStripeStub(t *testing.T) *stripeStub {
 				card(w, http.StatusPaymentRequired, "Your card was declined.")
 				return
 			}
-			if r.Form.Get("capture_method") != "manual" || r.Form.Get("confirm") != "true" {
+			if r.Form.Get("confirm") != "true" || r.Form.Get("off_session") != "true" {
 				w.WriteHeader(http.StatusBadRequest)
-				fmt.Fprint(w, `{"error":{"type":"invalid_request_error","message":"not a manual capture"}}`)
+				fmt.Fprint(w, `{"error":{"type":"invalid_request_error","message":"not confirmed off session"}}`)
 				return
 			}
 			id := fmt.Sprintf("pi_stub_%d", s.n)
 			s.amounts[id] = r.Form.Get("amount")
-			fmt.Fprintf(w, `{"id":%q,"status":"requires_capture","amount":%s}`, id, r.Form.Get("amount"))
+			status := "succeeded"
+			if r.Form.Get("capture_method") == "manual" {
+				status = "requires_capture"
+			}
+			fmt.Fprintf(w, `{"id":%q,"status":%q,"amount":%s}`, id, status, r.Form.Get("amount"))
 		case len(parts) == 4 && parts[1] == "payment_intents" && parts[3] == "capture":
 			s.captured[parts[2]] = r.Form.Get("amount_to_capture")
 			fmt.Fprintf(w, `{"id":%q,"status":"succeeded","amount_received":%s}`, parts[2], r.Form.Get("amount_to_capture"))
@@ -125,6 +137,12 @@ func TestStripeRequests(t *testing.T) {
 			"/api/Payments.Payment/p1/Captured", `{"capturedAmount":"25.16"}`},
 		{"a refund", p.refund, `{"paymentId":"p1","intent":"pi_stub_4","cents":1000}`,
 			"/api/Payments.Payment/p1/Refunded", `{"refundedAmount":"10.00"}`},
+		{"a driver's first card makes their customer", p.attachCard, `{"cardId":"c3","customer":"","driverId":"d1","paymentMethod":"pm_card_visa"}`,
+			"/api/Payments.Card/c3/CardAttached", `{"cardBrand":"visa","cardLast4":"4242","customer":"cus_stub_8","expMonth":12,"expYear":2030}`},
+		{"a top-up", p.charge, `{"topUpId":"t1","customer":"cus_stub_8","paymentMethod":"pm_card_visa","cents":4000}`,
+			"/api/Payments.TopUp/t1/Charged", `{"paymentIntent":"pi_stub_10"}`},
+		{"a top-up declined", p.charge, `{"topUpId":"t2","customer":"cus_stub_8","paymentMethod":"pm_card_visa_chargeDeclined","cents":4000}`,
+			"/api/Payments.TopUp/t2/ChargeDeclined", `{"declineReason":"Your card was declined."}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			reply, err := c.h(ctx, []byte(c.body))
@@ -142,6 +160,9 @@ func TestStripeRequests(t *testing.T) {
 	}
 	if got := stub.canceled(); len(got) != 1 || got[0] != "pi_stub_9" {
 		t.Errorf("the hold released: %v", got)
+	}
+	if got := strings.Join(stub.owners, ", "); got != "rider r1, driver d1" {
+		t.Errorf("the customers' owners: %s", got)
 	}
 }
 
@@ -240,6 +261,53 @@ func TestCardRide(t *testing.T) {
 	}, "the hold is released")
 	if stub != nil {
 		waitFor(t, func() bool { return len(stub.canceled()) == 1 }, "Stripe cancels the intent")
+	}
+}
+
+// TestDriverTopUp: the Fareline model on reasonrd dev with this service for
+// Stripe (as TestCardRide): a driver saves a card in the driver app and
+// tops the balance up by it; Stripe charges the card at once, and the
+// ledger of the driver's account has the top-up.
+func TestDriverTopUp(t *testing.T) {
+	bin := reasonrd(t)
+	src := model(t)
+	api, key, mock, stub := "", "", false, (*stripeStub)(nil)
+	switch {
+	case os.Getenv("STRIPE_SECRET_KEY") != "":
+		api, key = "https://api.stripe.com", os.Getenv("STRIPE_SECRET_KEY")
+	case os.Getenv("STRIPE_MOCK") != "":
+		api, key, mock = os.Getenv("STRIPE_MOCK"), "sk_test_123", true
+	default:
+		stub = newStripeStub(t)
+		api, key = stub.URL, "sk_test_stub"
+	}
+	addr := freeAddr(t)
+	engine := "http://" + addr
+	svc, err := newService(engine, "", "", "", "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.TestAuth = true
+	withStripe(svc, api, key, mock)
+	integrations := httptest.NewServer(svc)
+	defer integrations.Close()
+	run(t, engine, bin, "dev", "--listen", addr, "--watch", "0", "--integrations", "Stripe="+integrations.URL, src)
+	driver := "Test actor=Auth.User:7a1b2c3d-0000-4000-8000-000000000002"
+	accepted(t, call(t, engine, "/app/Driver/Payments.DriverTopUp/Card.AddDriverCard", driver, `{"args":{"paymentMethod":"pm_card_visa"}}`))
+	waitFor(t, func() bool {
+		return strings.Contains(screen(t, engine, "/app/Driver/Payments.DriverTopUp", driver), `"status":"active"`)
+	}, "the card is saved")
+	accepted(t, call(t, engine, "/app/Driver/Payments.DriverTopUp/TopUp.Charge", driver, `{"args":{"topUpAmount":"40"}}`))
+	waitFor(t, func() bool {
+		return strings.Contains(screen(t, engine, "/app/Driver/Payments.DriverTopUp", driver), `"status":"paid"`)
+	}, "Stripe charges the card")
+	waitFor(t, func() bool {
+		return strings.Contains(screen(t, engine, "/app/Driver/Billing.Balance", driver), `"category":"Card top-up"`)
+	}, "the ledger has the top-up")
+	if stub != nil {
+		if got := strings.Join(stub.owners, ", "); got != "driver 7a1b2c3d-0000-4000-8000-000000000002" {
+			t.Errorf("the customer's owner: %s", got)
+		}
 	}
 }
 

@@ -97,7 +97,15 @@ type attachCardReq struct {
 	CardID        string `json:"cardId"`
 	Customer      string `json:"customer"`
 	RiderID       string `json:"riderId"`
+	DriverID      string `json:"driverId"`
 	PaymentMethod string `json:"paymentMethod"`
+}
+
+type chargeReq struct {
+	TopUpID       string `json:"topUpId"`
+	Customer      string `json:"customer"`
+	PaymentMethod string `json:"paymentMethod"`
+	Cents         int64  `json:"cents"`
 }
 
 type authorizeReq struct {
@@ -113,8 +121,8 @@ type intentReq struct {
 	Cents     int64  `json:"cents"`
 }
 
-// attachCard saves a card: the rider's customer (created on the first
-// card) gets the payment method; the answer tells the card's brand, last
+// attachCard saves a card: the rider's or the driver's customer (created
+// on the first card) gets the payment method; the answer tells the card's brand, last
 // digits and expiry, or Stripe's decline.
 func (p *payments) attachCard(ctx context.Context, body []byte) (*Reply, error) {
 	var r attachCardReq
@@ -126,7 +134,13 @@ func (p *payments) attachCard(ctx context.Context, body []byte) (*Reply, error) 
 	customer := r.Customer
 	if customer == "" {
 		var c struct{ ID string }
-		form := url.Values{"metadata[rider]": {r.RiderID}, "metadata[tenant]": {in.tenant}}
+		form := url.Values{"metadata[tenant]": {in.tenant}}
+		if r.RiderID != "" {
+			form.Set("metadata[rider]", r.RiderID)
+		}
+		if r.DriverID != "" {
+			form.Set("metadata[driver]", r.DriverID)
+		}
 		if err := p.post(ctx, "/v1/customers", form, in.key+":customer", &c); err != nil {
 			if se, ok := declined(err); ok {
 				return &Reply{Path: path + "/CardDeclined", Args: map[string]string{"declineReason": se.Message}}, nil
@@ -187,6 +201,39 @@ func (p *payments) authorize(ctx context.Context, body []byte) (*Reply, error) {
 		return &Reply{Path: path + "/Declined", Args: map[string]string{"declineReason": "The card was not authorized: " + pi.Status}}, nil
 	}
 	return &Reply{Path: path + "/Authorized", Args: map[string]string{"paymentIntent": pi.ID}}, nil
+}
+
+// charge tops a driver's balance up: a payment intent confirmed off
+// session and captured at once. succeeded is the charge; a card error,
+// an authentication Stripe would ask the driver for or any other status
+// is a decline.
+func (p *payments) charge(ctx context.Context, body []byte) (*Reply, error) {
+	var r chargeReq
+	if err := json.Unmarshal(body, &r); err != nil {
+		return nil, err
+	}
+	in := requestOf(ctx)
+	path := "/api/Payments.TopUp/" + r.TopUpID
+	form := url.Values{
+		"amount": {strconv.FormatInt(r.Cents, 10)}, "currency": {"usd"},
+		"customer": {r.Customer}, "payment_method": {r.PaymentMethod},
+		"confirm": {"true"}, "off_session": {"true"},
+		"metadata[topUp]": {r.TopUpID}, "metadata[tenant]": {in.tenant},
+	}
+	var pi struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := p.post(ctx, "/v1/payment_intents", form, in.key, &pi); err != nil {
+		if se, ok := declined(err); ok {
+			return &Reply{Path: path + "/ChargeDeclined", Args: map[string]string{"declineReason": se.Message}}, nil
+		}
+		return nil, err
+	}
+	if pi.Status != "succeeded" && !p.mock {
+		return &Reply{Path: path + "/ChargeDeclined", Args: map[string]string{"declineReason": "The card was not charged: " + pi.Status}}, nil
+	}
+	return &Reply{Path: path + "/Charged", Args: map[string]string{"paymentIntent": pi.ID}}, nil
 }
 
 // capture takes the fare held: up to the amount authorized.

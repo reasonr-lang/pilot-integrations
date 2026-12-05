@@ -114,4 +114,5 @@ func withStripe(s *Service, url, key string, mock bool) {
 	s.Handlers["Stripe/capture"] = p.capture
 	s.Handlers["Stripe/cancel"] = p.cancel
 	s.Handlers["Stripe/refund"] = p.refund
+	s.Handlers["Stripe/charge"] = p.charge
 }
