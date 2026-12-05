@@ -15,13 +15,14 @@ The service answers the engine's external queries at once: `POST /queries/{Syste
 
 | System | Request | Stripe | Answer |
 |---|---|---|---|
-| `Stripe` | `attachCard`: a card the card form made | a customer for the rider's first card, `POST /v1/payment_methods/{pm}/attach` | `Card.CardAttached` (brand, last digits, expiry) or `CardDeclined` |
+| `Stripe` | `attachCard`: a card the card form made | a customer for the rider's or the driver's first card, `POST /v1/payment_methods/{pm}/attach` | `Card.CardAttached` (brand, last digits, expiry) or `CardDeclined` |
 | | `authorize`: hold a ride's fare | `POST /v1/payment_intents` confirmed off session with a manual capture | `Payment.Authorized` or `Declined` |
 | | `capture`: the ride is completed | `POST /v1/payment_intents/{id}/capture` | `Payment.Captured` or `CaptureFailed` |
 | | `cancel`: the ride is cancelled | `POST /v1/payment_intents/{id}/cancel` | — |
 | | `refund`: the office gives an amount back | `POST /v1/refunds` | `Payment.Refunded` |
+| | `charge`: a driver tops their balance up | `POST /v1/payment_intents` confirmed off session, captured at once | `TopUp.Charged` or `ChargeDeclined` |
 
-Stripe's card errors are the model's declines; a fault of Stripe or the network is left to the model's timeouts (two minutes for a card or a hold). The engine's request key is Stripe's `Idempotency-Key`, so a repeated request charges nothing twice. A hold Stripe releases by itself (`payment_intent.canceled`, an authorization older than seven days) is the payment's decline. `STRIPE_SECRET_KEY` is an account's secret key (`sk_test_…` in test mode, where the card form offers Stripe's test cards); `--stripe http://localhost:12111 --stripe-mock` runs on [stripe-mock](https://github.com/stripe/stripe-mock), which checks the requests against Stripe's specification and answers fixed objects.
+Stripe's card errors are the model's declines; a fault of Stripe or the network is left to the model's timeouts (two minutes for a card, a hold or a top-up). The engine's request key is Stripe's `Idempotency-Key`, so a repeated request charges nothing twice. A hold Stripe releases by itself (`payment_intent.canceled`, an authorization older than seven days) is the payment's decline. `STRIPE_SECRET_KEY` is an account's secret key (`sk_test_…` in test mode, where the card form offers Stripe's test cards); `--stripe http://localhost:12111 --stripe-mock` runs on [stripe-mock](https://github.com/stripe/stripe-mock), which checks the requests against Stripe's specification and answers fixed objects.
 
 The map: `make map` downloads the metro area's extract (BBBike) and prepares the OSRM graph in `data/`; `docker compose up -d` starts OSRM, Photon (its US index downloads on the first start) and the service.
 
@@ -65,7 +66,7 @@ The call center's PBX (`Pbx`) is [FreeSWITCH](https://signalwire.com/freeswitch)
 
 Agents' softphones (pilot-ui's `Softphone`) register over SIP on `ws://<host>:5066` as users 1001–1020 with the password `FARELINE_SIP_PASSWORD`; `EXT_IP` is the address their media reach FreeSWITCH at. `make pbx` runs FreeSWITCH in Docker; recordings land in `data/recordings`, which the service reads (`--pbx-records-local`) and uploads.
 
-The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode. `make test-pbx` runs the call center against FreeSWITCH (`make pbx` first): a stranger's call reaches the agent, a rider cancels a ride by pressing 1 then 0, the agent adds a driver and leaves the rider and the driver talking; with `PILOT_UI` (a pilot-ui web build) an incoming call reaches an agent in Chromium, whose softphone talks to FreeSWITCH over WebRTC.
+The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it; a driver saves a card and tops the balance up by it, and the ledger has the top-up. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode. `make test-pbx` runs the call center against FreeSWITCH (`make pbx` first): a stranger's call reaches the agent, a rider cancels a ride by pressing 1 then 0, the agent adds a driver and leaves the rider and the driver talking; with `PILOT_UI` (a pilot-ui web build) an incoming call reaches an agent in Chromium, whose softphone talks to FreeSWITCH over WebRTC.
 
 ```sh
 make check   # gofmt, vet, staticcheck, the tests (make deps first; reasonrd from PATH: make tools)
