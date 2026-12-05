@@ -3,3 +3,5 @@
 /.deps/
 /bin/
 /data/
+/src/integrations
+/freeswitch/tls/

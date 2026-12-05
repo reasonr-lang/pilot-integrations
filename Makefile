@@ -15,7 +15,16 @@ export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 MAP_URL ?= https://download.bbbike.org/osm/bbbike/Austin/Austin.osm.pbf
 OSRM ?= ghcr.io/project-osrm/osrm-backend:v5.27.1
 
-.PHONY: all check deps tools fmt-check vet lint test test-race map
+# The PBX: FreeSWITCH with freeswitch/ as its configuration (make pbx). Its
+# event socket is localhost:8021, browsers' softphones register over SIP on
+# ws://localhost:5066; recordings land in data/recordings. EXT_IP is the
+# address the softphones reach its media at.
+FREESWITCH ?= safarov/freeswitch:latest
+SIP_PASSWORD ?= fareline
+ESL_PASSWORD ?= ClueCon
+EXT_IP ?= 127.0.0.1
+
+.PHONY: all check deps tools fmt-check vet lint test test-race map pbx pbx-stop test-pbx
 
 all: check
 
@@ -54,3 +63,20 @@ map:
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-extract -p /opt/car.lua /data/austin.osm.pbf
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-partition /data/austin.osrm
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-customize /data/austin.osrm
+
+pbx:
+	mkdir -p data/recordings
+	docker rm -f fareline-pbx >/dev/null 2>&1 || true
+	docker run -d --name fareline-pbx --platform linux/amd64 \
+	  -v "$(CURDIR)/freeswitch:/etc/freeswitch" -v "$(CURDIR)/data/recordings:/var/lib/freeswitch/recordings" \
+	  -e FARELINE_SIP_PASSWORD=$(SIP_PASSWORD) -e FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) -e FARELINE_EXT_IP=$(EXT_IP) \
+	  -p 8021:8021 -p 5060:5060/udp -p 5066:5066 -p 16384-16484:16384-16484/udp $(FREESWITCH)
+	until docker exec fareline-pbx fs_cli -p $(ESL_PASSWORD) -x status >/dev/null 2>&1; do sleep 1; done
+	docker exec fareline-pbx sh -c 'chmod 777 /var/lib/freeswitch/recordings'
+
+pbx-stop:
+	docker rm -f fareline-pbx
+
+# The call center's test against the PBX (make pbx first).
+test-pbx:
+	cd src && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings $(GO) test -count=1 -run TestTelephony -v ./...

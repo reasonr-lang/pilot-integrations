@@ -1,0 +1,171 @@
+<?xml version="1.0"?>
+<!--
+  The PBX of the Fareline pilot: FreeSWITCH for the integration service
+  (src/pbx.go). The service drives it over the event socket (8021); agents'
+  softphones register over SIP on a WebSocket (5066) as users 1001-1020
+  with the password $${agent_password}. A call to one of the company's
+  lines (the context "lines") is parked: the model answers it, speaks the
+  prompts with flite and moves it between conferences. The contexts
+  "phones" and "softphones" stand in for riders' and drivers' phones and for
+  agents' softphones in the tests: loopback calls into them answer at once.
+-->
+<document type="freeswitch/xml">
+  <X-PRE-PROCESS cmd="exec-set" data="agent_password=echo $FARELINE_SIP_PASSWORD"/>
+  <X-PRE-PROCESS cmd="exec-set" data="esl_password=echo $FARELINE_ESL_PASSWORD"/>
+  <X-PRE-PROCESS cmd="exec-set" data="ext_ip=echo $FARELINE_EXT_IP"/>
+  <X-PRE-PROCESS cmd="set" data="domain=fareline.local"/>
+  <X-PRE-PROCESS cmd="set" data="global_codec_prefs=OPUS,PCMU,PCMA"/>
+  <X-PRE-PROCESS cmd="set" data="outbound_codec_prefs=OPUS,PCMU,PCMA"/>
+
+  <section name="configuration">
+    <configuration name="switch.conf">
+      <settings>
+        <param name="max-sessions" value="200"/>
+        <param name="sessions-per-second" value="50"/>
+        <param name="loglevel" value="info"/>
+        <param name="rtp-start-port" value="16384"/>
+        <param name="rtp-end-port" value="16484"/>
+      </settings>
+    </configuration>
+
+    <configuration name="modules.conf">
+      <modules>
+        <load module="mod_console"/>
+        <load module="mod_logfile"/>
+        <load module="mod_event_socket"/>
+        <load module="mod_sofia"/>
+        <load module="mod_loopback"/>
+        <load module="mod_commands"/>
+        <load module="mod_conference"/>
+        <load module="mod_dptools"/>
+        <load module="mod_dialplan_xml"/>
+        <load module="mod_flite"/>
+        <load module="mod_tone_stream"/>
+        <load module="mod_sndfile"/>
+        <load module="mod_native_file"/>
+        <load module="mod_opus"/>
+      </modules>
+    </configuration>
+
+    <configuration name="console.conf">
+      <mappings><map name="all" value="console,debug,info,notice,warning,err,crit,alert"/></mappings>
+      <settings><param name="colorize" value="false"/><param name="loglevel" value="info"/></settings>
+    </configuration>
+
+    <configuration name="logfile.conf">
+      <settings><param name="rotate-on-hup" value="true"/></settings>
+      <profiles><profile name="default"><settings><param name="rollover" value="10485760"/></settings>
+        <mappings><map name="all" value="debug,info,notice,warning,err,crit,alert"/></mappings></profile></profiles>
+    </configuration>
+
+    <configuration name="event_socket.conf">
+      <settings>
+        <param name="nat-map" value="false"/>
+        <param name="listen-ip" value="0.0.0.0"/>
+        <param name="listen-port" value="8021"/>
+        <param name="password" value="$${esl_password}"/>
+        <!-- The service reaches it through Docker's network, not loopback:
+             the password guards it; publish the port to the service alone. -->
+        <param name="apply-inbound-acl" value="any_v4.auto"/>
+      </settings>
+    </configuration>
+
+    <configuration name="conference.conf">
+      <caller-controls><group name="none"/></caller-controls>
+      <profiles>
+        <profile name="default">
+          <param name="rate" value="8000"/>
+          <param name="interval" value="20"/>
+          <param name="energy-level" value="100"/>
+          <param name="comfort-noise" value="false"/>
+          <param name="caller-controls" value="none"/>
+          <param name="enter-sound" value=""/>
+          <param name="exit-sound" value=""/>
+          <param name="alone-sound" value=""/>
+          <param name="muted-sound" value=""/>
+          <param name="unmuted-sound" value=""/>
+          <param name="moh-sound" value=""/>
+        </profile>
+      </profiles>
+    </configuration>
+
+    <configuration name="flite.conf">
+      <settings><param name="voice" value="kal"/></settings>
+    </configuration>
+
+    <configuration name="sofia.conf">
+      <global_settings><param name="log-level" value="0"/></global_settings>
+      <profiles>
+        <profile name="internal">
+          <settings>
+            <param name="context" value="lines"/>
+            <param name="sip-port" value="5060"/>
+            <param name="sip-ip" value="0.0.0.0"/>
+            <param name="rtp-ip" value="0.0.0.0"/>
+            <param name="ext-rtp-ip" value="$${ext_ip}"/>
+            <param name="ext-sip-ip" value="$${ext_ip}"/>
+            <param name="ws-binding" value=":5066"/>
+            <param name="dialplan" value="XML"/>
+            <param name="codec-prefs" value="$${global_codec_prefs}"/>
+            <param name="inbound-codec-negotiation" value="generous"/>
+            <param name="auth-calls" value="true"/>
+            <param name="auth-all-packets" value="false"/>
+            <param name="apply-candidate-acl" value="any_v4.auto"/>
+            <param name="rtp-timeout-sec" value="0"/>
+            <param name="rtp-hold-timeout-sec" value="0"/>
+            <param name="force-register-domain" value="$${domain}"/>
+            <param name="force-subscription-domain" value="$${domain}"/>
+            <param name="force-register-db-domain" value="$${domain}"/>
+            <param name="manage-presence" value="false"/>
+          </settings>
+        </profile>
+      </profiles>
+    </configuration>
+  </section>
+
+  <section name="dialplan">
+    <!-- A call to a line is parked for the model; every other number is too:
+         the model answers a number that is not a line with a plain greeting. -->
+    <context name="lines">
+      <extension name="park">
+        <condition field="destination_number" expression="^(.+)$">
+          <action application="park"/>
+        </condition>
+      </extension>
+    </context>
+    <!-- Tests: a rider's or a driver's phone that answers. -->
+    <context name="phones">
+      <extension name="answer">
+        <condition field="destination_number" expression="^(.+)$">
+          <action application="answer"/>
+          <action application="park"/>
+        </condition>
+      </extension>
+    </context>
+    <!-- Tests: an agent's softphone that answers. -->
+    <context name="softphones">
+      <extension name="answer">
+        <condition field="destination_number" expression="^(.+)$">
+          <action application="answer"/>
+          <action application="park"/>
+        </condition>
+      </extension>
+    </context>
+  </section>
+
+  <section name="directory">
+    <domain name="$${domain}">
+      <params>
+        <param name="dial-string" value="{^^:sip_invite_domain=${dialed_domain}:presence_id=${dialed_user}@${dialed_domain}}${sofia_contact(*/${dialed_user}@${dialed_domain})},${verto_contact(${dialed_user}@${dialed_domain})}"/>
+        <param name="jsonrpc-allowed-methods" value="verto"/>
+      </params>
+      <groups>
+        <group name="agents">
+          <users>
+            <X-PRE-PROCESS cmd="include" data="agents.xml"/>
+          </users>
+        </group>
+      </groups>
+    </domain>
+  </section>
+</document>

@@ -177,6 +177,7 @@ func (s *Service) run(system, name, tenant, key string, h Handler, body []byte) 
 // answer sends a system's answer to the model; an answer the engine did
 // not accept because of a fault is repeated.
 func (s *Service) answer(system, tenant string, reply *Reply) {
+	s.init()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
@@ -197,6 +198,18 @@ func (s *Service) answer(system, tenant string, reply *Reply) {
 	}
 }
 
+// authorize signs a request to the engine as the system's role.
+func (s *Service) authorize(req *http.Request, system, tenant string) {
+	if s.TestAuth {
+		req.Header.Set("Authorization", "Test role="+s.Roles[system]+", tenant="+tenant)
+		return
+	}
+	now := time.Now()
+	token := signHS256(s.Secret, map[string]any{"tid": "*", "roles": []string{s.Roles[system]}, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Reasonr-Tenant", tenant)
+}
+
 func (s *Service) send(ctx context.Context, system, tenant string, reply *Reply) (int, string, error) {
 	args := reply.Args
 	if args == nil {
@@ -207,14 +220,7 @@ func (s *Service) send(ctx context.Context, system, tenant string, reply *Reply)
 	if err != nil {
 		return 0, "", err
 	}
-	if s.TestAuth {
-		req.Header.Set("Authorization", "Test role="+s.Roles[system]+", tenant="+tenant)
-	} else {
-		now := time.Now()
-		token := signHS256(s.Secret, map[string]any{"tid": "*", "roles": []string{s.Roles[system]}, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Reasonr-Tenant", tenant)
-	}
+	s.authorize(req, system, tenant)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {

@@ -1,0 +1,22 @@
+<include>
+<user id="1001"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1002"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1003"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1004"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1005"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1006"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1007"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1008"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1009"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1010"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1011"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1012"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1013"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1014"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1015"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1016"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1017"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1018"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1019"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+<user id="1020"><params><param name="password" value="$${agent_password}"/></params><variables><variable name="user_context" value="lines"/></variables></user>
+</include>

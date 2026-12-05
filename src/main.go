@@ -8,13 +8,16 @@
 // system's token: FARELINE_JWT_SECRET is the secret shared with the
 // engine's auth: jwt; with --test-auth — with the test mode header
 // (reasonrd dev). Stripe's events come to /stripe/webhook, signed with
-// STRIPE_WEBHOOK_SECRET.
+// STRIPE_WEBHOOK_SECRET. The call center's PBX (Pbx) is FreeSWITCH on its
+// event socket (--pbx, the password FARELINE_ESL_PASSWORD): the service
+// drives its calls and reports their events to the model.
 //
 //	fareline-integrations --photon http://localhost:2322 --osrm http://localhost:5000
 //	reasonrd dev --integrations Geocoder=http://localhost:8090,Routing=http://localhost:8090,Stripe=http://localhost:8090 src
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -34,6 +37,12 @@ func main() {
 	stripe := flag.String("stripe", "https://api.stripe.com", "the Stripe API: Stripe, or stripe-mock (http://localhost:12111)")
 	stripeMock := flag.Bool("stripe-mock", false, "the Stripe API is stripe-mock: its fixed answers are the outcomes asked for")
 	testAuth := flag.Bool("test-auth", false, "answer the engine in test mode (reasonrd dev): without FARELINE_JWT_SECRET")
+	pbxAddr := flag.String("pbx", "", "FreeSWITCH's event socket (localhost:8021); empty — the Pbx system's requests are not answered")
+	pbxTenant := flag.String("pbx-tenant", "default", "the company whose lines the PBX serves")
+	pbxAgents := flag.String("pbx-agents", "user/%s@fareline.local", "the dial string of an agent's softphone, %s the extension")
+	pbxPhones := flag.String("pbx-phones", "loopback/%s/phones", "the dial string of a phone, %s the number: a carrier's gateway (sofia/gateway/carrier/%s) or, without one, the PBX's test phones")
+	pbxRecords := flag.String("pbx-records", "/var/lib/freeswitch/recordings", "where FreeSWITCH writes recordings")
+	pbxLocal := flag.String("pbx-records-local", "", "the same directory as the service sees it (a shared volume); empty — recordings are not uploaded")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	secret := os.Getenv("FARELINE_JWT_SECRET")
@@ -54,6 +63,11 @@ func main() {
 		os.Exit(2)
 	}
 	s.TestAuth = *testAuth
+	if *pbxAddr != "" {
+		p := newPBX(s, *pbxTenant, *pbxAddr, os.Getenv("FARELINE_ESL_PASSWORD"), *pbxAgents, *pbxPhones, *pbxRecords, *pbxLocal)
+		withPBX(s, p)
+		go p.Run(context.Background())
+	}
 	log.Info("the Fareline integration service", "listen", *listen, "engine", *engine, "photon", *photon, "osrm", *osrm, "stripe", *stripe)
 	if err := http.ListenAndServe(*listen, s); err != nil {
 		fmt.Fprintln(os.Stderr, "fareline-integrations:", err)
