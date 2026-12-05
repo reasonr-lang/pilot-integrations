@@ -1,0 +1,5 @@
+# Image build context (src/Dockerfile): the service's module only — no map
+# data, model checkouts, PBX configuration or builds.
+*
+!src/integrations/
+src/integrations/**/*.test

@@ -6,7 +6,7 @@
 #   export FARELINE_JWT_SECRET=$(openssl rand -hex 32) REASONR_MASTER_KEY=$(openssl rand -base64 32)
 #   export REASONR_INTEGRATIONS_KEY="$(openssl ecparam -name prime256v1 -genkey | openssl pkcs8 -topk8 -nocrypt)"
 #   reasonrd --config engine.yaml --model .deps/pilot-model/src &
-#   (cd src && go run . --engine http://localhost:8080)
+#   (cd src/integrations && go run . --engine http://localhost:8080)
 engine: stateless
 
 stores:

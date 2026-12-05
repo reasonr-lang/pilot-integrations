@@ -26,7 +26,7 @@ import (
 // checks out, or PILOT_MODEL — a checkout of it) on the reasonrd engine
 // with this integration service instead of fakes, on stubs of Photon and
 // OSRM — an operator books a ride, and its addresses, route and fare come
-// from the map. jwt is the ../engine.yaml configuration (HS256 tokens), dev
+// from the map. jwt is the ../../engine.yaml configuration (HS256 tokens), dev
 // is reasonrd dev --integrations and the service's --test-auth. It needs
 // reasonrd in PATH (or REASONRD — the path to it).
 func TestRide(t *testing.T) {
@@ -133,7 +133,7 @@ func reasonrd(t *testing.T) string {
 func model(t *testing.T) string {
 	dir := os.Getenv("PILOT_MODEL")
 	if dir == "" {
-		dir = filepath.Join("..", ".deps", "pilot-model")
+		dir = filepath.Join("..", "..", ".deps", "pilot-model")
 	}
 	src, err := filepath.Abs(filepath.Join(dir, "src"))
 	if err != nil {
@@ -145,10 +145,10 @@ func model(t *testing.T) string {
 	return src
 }
 
-// start starts reasonrd with the ../engine.yaml configuration: the ingress
+// start starts reasonrd with the ../../engine.yaml configuration: the ingress
 // and integration service addresses are the test's own.
 func start(t *testing.T, bin, engine, integrations, secret, src string) {
-	cfg, err := os.ReadFile(filepath.Join("..", "engine.yaml"))
+	cfg, err := os.ReadFile(filepath.Join("..", "..", "engine.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

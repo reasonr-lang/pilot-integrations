@@ -1,5 +1,5 @@
 // Command fareline-integrations is the Fareline integration service by the
-// engine contract (reasonrd openapi --integrations ../.deps/pilot-model/src):
+// engine contract (reasonrd openapi --integrations ../../.deps/pilot-model/src):
 // address search (Geocoder.suggest) on Photon and routes (Routing.route)
 // on OSRM, both on the OpenStreetMap extract of the metro area; riders'
 // cards and the payments of card rides (Stripe) on the Stripe API — an

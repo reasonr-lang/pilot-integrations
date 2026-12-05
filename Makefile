@@ -26,7 +26,7 @@ EXT_IP ?= 127.0.0.1
 # A pilot-ui web build for the browser agent's test (TestBrowserAgent).
 PILOT_UI ?=
 
-.PHONY: all check deps tools fmt-check vet lint test test-race map pbx pbx-stop test-pbx
+.PHONY: all check deps tools fmt-check vet lint test test-race build images map pbx pbx-stop test-pbx
 
 all: check
 
@@ -46,17 +46,25 @@ fmt-check:
 	@out=$$(gofmt -l src); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 vet:
-	cd src && $(GO) vet ./...
+	cd src/integrations && $(GO) vet ./...
 
 lint:
-	cd src && staticcheck ./...
+	cd src/integrations && staticcheck ./...
 
 # The tests read the model outside this module: -count=1.
 test:
-	cd src && $(GO) test -count=1 ./...
+	cd src/integrations && $(GO) test -count=1 ./...
 
 test-race:
-	cd src && $(GO) test -race -count=1 ./...
+	cd src/integrations && $(GO) test -race -count=1 ./...
+
+# The service's binary in bin/ (never in src/).
+build:
+	cd src/integrations && CGO_ENABLED=0 $(GO) build -o ../../bin/fareline-integrations .
+
+# The fareline-integrations image: src/Dockerfile, the context is this directory.
+images:
+	docker build -f src/Dockerfile -t fareline-integrations:0.7.0 .
 
 # The routing graph of the metro area in data/ for compose.yaml.
 map:
@@ -81,5 +89,5 @@ pbx-stop:
 
 # The call center's test against the PBX (make pbx first).
 test-pbx:
-	cd src && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings \
+	cd src/integrations && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings \
 	  PILOT_UI=$(PILOT_UI) $(GO) test -count=1 -run 'TestTelephony|TestBrowserAgent' -v ./...

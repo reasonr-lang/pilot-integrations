@@ -39,7 +39,7 @@ services:
     ports: ["5060:5060/udp", "5066:5066", "16384-16484:16384-16484/udp"]
 
   integrations:
-    build: src
+    build: { context: ., dockerfile: src/Dockerfile }
     command: ["--engine", "http://host.docker.internal:8080", "--photon", "http://photon:2322", "--osrm", "http://osrm:5000",
       "--stripe", "${STRIPE_API:-http://stripe-mock:12111}", "--stripe-mock=${STRIPE_MOCK:-true}", "--test-auth",
       "--pbx", "freeswitch:8021", "--pbx-records-local", "/recordings"]

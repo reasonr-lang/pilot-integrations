@@ -34,7 +34,7 @@ reasonrd dev --integrations Geocoder=http://localhost:8090,Routing=http://localh
 Without Docker, the service runs against any Photon and OSRM:
 
 ```sh
-(cd src && go run . --test-auth --photon http://localhost:2322 --osrm http://localhost:5000)
+(cd src/integrations && go run . --test-auth --photon http://localhost:2322 --osrm http://localhost:5000)
 ```
 
 Closer to production is `engine.yaml` (everything in memory, sign-in by JWT, a secret shared with the service):
@@ -43,7 +43,7 @@ Closer to production is `engine.yaml` (everything in memory, sign-in by JWT, a s
 export FARELINE_JWT_SECRET=$(openssl rand -hex 32) REASONR_MASTER_KEY=$(openssl rand -base64 32)
 export REASONR_INTEGRATIONS_KEY="$(openssl ecparam -name prime256v1 -genkey | openssl pkcs8 -topk8 -nocrypt)"
 reasonrd --config engine.yaml --model .deps/pilot-model/src &
-(cd src && go run . --engine http://localhost:8080)
+(cd src/integrations && go run . --engine http://localhost:8080)
 ```
 
 The dispatch robot (`Matching`, `--robot`, on by default) reads the model as the role `matching` and routes by OSRM's table service (`--osrm`); the speed of the night is in the company's time (`--zone`):
@@ -77,7 +77,8 @@ The tests run the service against stubs of Photon, OSRM and the Stripe API, and 
 
 ```sh
 make check   # gofmt, vet, staticcheck, the tests (make deps first; reasonrd from PATH: make tools)
-docker build -t fareline-integrations src
+make build    # bin/fareline-integrations
+make images   # the fareline-integrations image (src/Dockerfile, the context is this directory)
 ```
 
 A release is a tag `vX.Y.Z`; a new model version is `MODEL` in the Makefile.
