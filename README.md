@@ -1,6 +1,6 @@
 # Pilot: integrations
 
-The integrators' part: the `fareline-integrations` service — address search (`Geocoder.suggest`) on [Photon](https://github.com/komoot/photon) and routes (`Routing.route`) on [OSRM](https://project-osrm.org), both on OpenStreetMap data of the Austin metro area; riders' cards and the payments of card rides (`Stripe`) on the [Stripe API](https://docs.stripe.com/api). Integrators read the model ([pilot-model](https://github.com/tycheg/pilot-model)) but do not edit it: `make deps` checks out the version the service is built against (`MODEL` in the Makefile) into `.deps/pilot-model` and puts its modules into the module cache; `PILOT_MODEL=<a checkout>` takes another one. The engine builds the service contract from the model:
+The integrators' part: the `fareline-integrations` service — address search (`Geocoder.suggest`) on [Photon](https://github.com/komoot/photon) and routes (`Routing.route`) on [OSRM](https://project-osrm.org), both on OpenStreetMap data of the Austin metro area; riders' cards and the payments of card rides (`Stripe`) on the [Stripe API](https://docs.stripe.com/api); the call center's PBX (`Pbx`) on FreeSWITCH. Integrators read the model ([pilot-model](https://github.com/tycheg/pilot-model)) but do not edit it: `make deps` checks out the version the service is built against (`MODEL` in the Makefile) into `.deps/pilot-model` and puts its modules into the module cache; `PILOT_MODEL=<a checkout>` takes another one. The engine builds the service contract from the model:
 
 ```sh
 reasonrd openapi --integrations .deps/pilot-model/src
@@ -45,7 +45,27 @@ reasonrd --config engine.yaml --model .deps/pilot-model/src &
 (cd src && go run . --engine http://localhost:8080)
 ```
 
-The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode.
+The call center's PBX (`Pbx`) is [FreeSWITCH](https://signalwire.com/freeswitch) on its event socket (`--pbx localhost:8021`, the password `FARELINE_ESL_PASSWORD`); `freeswitch/` is its whole configuration. A call to one of the company's lines parks in the dialplan's context `lines`, and its channel's events become the model's commands of the role `pbx` on `Telephony.Channel`; the model's requests become the PBX's commands:
+
+| Request | FreeSWITCH | Answer |
+|---|---|---|
+| `answer`, `hangup`, `park`, `stopPlaying` | `uuid_answer`, `uuid_kill`, `uuid_park`, `uuid_break` | the channel's events |
+| `play(prompts, music)` | `speak` with flite for each prompt, then a hold tone | — |
+| `ringAgent` | `originate` the agent's softphone (`--pbx-agents`, a browser's over WebRTC) into the agent's conference | `Channel.Originated` first, the softphone's events; `Agent.SoftphoneFailed` |
+| `dial`, `ring` | `originate` a phone (`--pbx-phones`: a carrier's gateway, else the PBX's test phones) into a conference, or parked | `Channel.Originated` first; `Call.DialFailed` |
+| `transfer`, `move` | `uuid_transfer` into a conference | `Channel.Joined` |
+| `hold`, `resume` | `conference … deaf`/`mute`, `undeaf`/`unmute` | — |
+| `record`, `stopRecording` | `conference … recording start`/`stop` | the file uploaded to the engine, `Recording.Saved` |
+
+| PBX event | Command |
+|---|---|
+| `CHANNEL_PARK` of a call to a line | `Channel.Parked(from, to)` (`from` is none for a hidden number) |
+| `CHANNEL_ANSWER`, `DTMF`, `CHANNEL_HANGUP_COMPLETE` | `Answered`, `Dtmf(digit, from)`, `HungUp(busy)` |
+| `conference::maintenance` `add-member` | `Joined(room, memberId)` |
+
+Agents' softphones (pilot-ui's `Softphone`) register over SIP on `ws://<host>:5066` as users 1001–1020 with the password `FARELINE_SIP_PASSWORD`; `EXT_IP` is the address their media reach FreeSWITCH at. `make pbx` runs FreeSWITCH in Docker; recordings land in `data/recordings`, which the service reads (`--pbx-records-local`) and uploads.
+
+The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode. `make test-pbx` runs the call center against FreeSWITCH (`make pbx` first): a stranger's call reaches the agent, a rider cancels a ride by pressing 1 then 0, the agent adds a driver and leaves the rider and the driver talking; with `PILOT_UI` (a pilot-ui web build) an incoming call reaches an agent in Chromium, whose softphone talks to FreeSWITCH over WebRTC.
 
 ```sh
 make check   # gofmt, vet, staticcheck, the tests (make deps first; reasonrd from PATH: make tools)

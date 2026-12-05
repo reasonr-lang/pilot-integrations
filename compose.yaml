@@ -2,11 +2,13 @@
 # over the OpenStreetMap extract (make map prepares data/), addresses on
 # Photon with the US index (downloaded on its first start), card payments
 # on stripe-mock (or a Stripe account's test mode: STRIPE_SECRET_KEY and
-# STRIPE_API=https://api.stripe.com, STRIPE_MOCK=false), and the service.
+# STRIPE_API=https://api.stripe.com, STRIPE_MOCK=false), the call center's
+# PBX on FreeSWITCH (freeswitch/: softphones on ws://localhost:5066), and
+# the service.
 #
 #   make map                 # the extract and the OSRM graph in data/
-#   docker compose up -d     # OSRM :5000, Photon :2322, stripe-mock :12111, the service :8090
-#   reasonrd dev --integrations Geocoder=http://localhost:8090,Routing=http://localhost:8090,Stripe=http://localhost:8090 .deps/pilot-model/src
+#   docker compose up -d     # OSRM :5000, Photon :2322, stripe-mock :12111, FreeSWITCH, the service :8090
+#   reasonrd dev --integrations Geocoder=http://localhost:8090,Routing=http://localhost:8090,Stripe=http://localhost:8090,Pbx=http://localhost:8090 .deps/pilot-model/src
 name: fareline-map
 
 services:
@@ -26,15 +28,28 @@ services:
     image: stripe/stripe-mock:latest
     ports: ["12111:12111"]
 
+  freeswitch:
+    image: safarov/freeswitch:latest
+    platform: linux/amd64
+    environment:
+      FARELINE_SIP_PASSWORD: ${SIP_PASSWORD:-fareline}
+      FARELINE_ESL_PASSWORD: ${ESL_PASSWORD:-ClueCon}
+      FARELINE_EXT_IP: ${EXT_IP:-127.0.0.1}
+    volumes: ["./freeswitch:/etc/freeswitch", "./data/recordings:/var/lib/freeswitch/recordings"]
+    ports: ["5060:5060/udp", "5066:5066", "16384-16484:16384-16484/udp"]
+
   integrations:
     build: src
     command: ["--engine", "http://host.docker.internal:8080", "--photon", "http://photon:2322", "--osrm", "http://osrm:5000",
-      "--stripe", "${STRIPE_API:-http://stripe-mock:12111}", "--stripe-mock=${STRIPE_MOCK:-true}", "--test-auth"]
+      "--stripe", "${STRIPE_API:-http://stripe-mock:12111}", "--stripe-mock=${STRIPE_MOCK:-true}", "--test-auth",
+      "--pbx", "freeswitch:8021", "--pbx-records-local", "/recordings"]
     environment:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_123}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      FARELINE_ESL_PASSWORD: ${ESL_PASSWORD:-ClueCon}
+    volumes: ["./data/recordings:/recordings"]
     ports: ["8090:8090"]
-    depends_on: [osrm, photon, stripe-mock]
+    depends_on: [osrm, photon, stripe-mock, freeswitch]
 
 volumes:
   photon: {}

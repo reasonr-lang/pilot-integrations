@@ -20,77 +20,16 @@ import (
 // driver talking. With FREESWITCH_RECORDINGS (the PBX's recordings
 // directory as this test sees it) the conversation's recording is uploaded.
 func TestTelephony(t *testing.T) {
-	fs := os.Getenv("FREESWITCH")
-	if fs == "" {
-		t.Skip("FREESWITCH: the PBX's event socket (make pbx)")
-	}
-	password := os.Getenv("FARELINE_ESL_PASSWORD")
-	if password == "" {
-		password = "ClueCon"
-	}
-	bin := reasonrd(t)
-	src := model(t)
-	photon, osrm := photonStub(t, nil), osrmStub(t)
-	defer photon.Close()
-	defer osrm.Close()
-	addr := freeAddr(t)
-	engine := "http://" + addr
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if testing.Verbose() {
-		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
-	}
-	svc, err := newService(engine, "", photon.URL, osrm.URL, "", log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.TestAuth = true
+	c := newCallCenter(t, "", "loopback/%s/softphones")
+	engine, admin, agent, ann, phones := c.engine, c.admin, c.agent, c.ann, c.phones
 	records := os.Getenv("FREESWITCH_RECORDINGS")
-	p := newPBX(svc, "default", fs, password, "loopback/%s/softphones", "loopback/%s/phones", "/var/lib/freeswitch/recordings", records)
-	withPBX(svc, p)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go p.Run(ctx)
-	integrations := httptest.NewServer(svc)
-	defer integrations.Close()
-	run(t, engine, bin, "dev", "--listen", addr, "--watch", "0",
-		"--integrations", "Geocoder="+integrations.URL+",Routing="+integrations.URL+",Pbx="+integrations.URL, src)
-	phones, err := dialESL(ctx, fs, password)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer phones.Close()
-
-	admin := "Test role=admin"
-	line, queue, invitation, ann := uuidv4(), uuidv4(), uuidv4(), uuidv4()
-	agent := "Test actor=Auth.User:" + ann
-	accepted(t, call(t, engine, "/app/Office/Telephony.PhoneLines/PhoneLine.Add", admin,
-		`{"target":"`+line+`","args":{"lineName":"Austin","lineNumber":"+15125550100","lineGreeting":"Thank you for calling Fareline."}}`))
-	accepted(t, call(t, engine, "/app/Office/Telephony.CallQueues/CallQueue.Add", admin,
-		`{"target":"`+queue+`","args":{"queueName":"Bookings","queueLines":[{"line":"`+line+`","bookings":true,"riders":true}],"takeDrivers":true}}`))
-	accepted(t, call(t, engine, "/app/Office/Organization.Invitations/Invitation.Invite", admin,
-		`{"target":"`+invitation+`","args":{"personName":"Ann Baker","withRoles":[]}}`))
-	accepted(t, call(t, engine, "/app/Office/Organization.JoinStaff/Invitation.Accept", agent, `{"target":"`+invitation+`"}`))
-	accepted(t, call(t, engine, "/app/Office/Telephony.AgentCard/Agent.Enlist", admin,
-		`{"target":"`+ann+`","args":{"agentExtension":"1001","agentQueues":["`+queue+`"]}}`))
-	desk := func(state string) func() bool {
-		return func() bool {
-			return strings.Contains(screen(t, engine, "/app/Office/Telephony.AgentDesk", agent), `"desk":"`+state+`"`)
-		}
-	}
+	desk := c.desk
 	accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.StartShift", agent, `{"target":"`+ann+`"}`))
 	waitFor(t, desk("away"), "the softphone is in the agent's conference")
 	accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.GoAvailable", agent, `{"target":"`+ann+`"}`))
 	waitFor(t, desk("available"), "the agent takes calls")
 
-	// A phone calls a line: its channel in the PBX is the test's to press
-	// keys on and hang up.
-	dialIn := func(from string) string {
-		phone := uuidv4()
-		go func() {
-			_, _ = phones.BgAPI(ctx, "originate {origination_uuid="+phone+",origination_caller_id_number="+from+"}loopback/+15125550100/lines &park()")
-		}()
-		return phone
-	}
+	dialIn := c.dialIn
 	calls := func(text string) func() bool {
 		return func() bool {
 			return strings.Contains(screen(t, engine, "/app/Office/Telephony.Calls", admin), text)
@@ -167,6 +106,94 @@ func TestTelephony(t *testing.T) {
 			t.Error("the driver's phone made a call of its own")
 		}
 	})
+}
+
+// callCenter is the model on reasonrd with this service as the Pbx system
+// on FreeSWITCH (FREESWITCH, its event socket): the line +15125550100, the
+// queue Bookings, the agent Ann Baker with the extension 1001, invited and
+// enlisted by the office. ui is a web build for reasonrd's --ui ("" — its
+// own); agents is the dial string of the agent's softphone.
+type callCenter struct {
+	engine, admin, agent, ann string
+	phones                    *esl
+	ctx                       context.Context
+	t                         *testing.T
+}
+
+func newCallCenter(t *testing.T, ui, agents string) *callCenter {
+	t.Helper()
+	fs := os.Getenv("FREESWITCH")
+	if fs == "" {
+		t.Skip("FREESWITCH: the PBX's event socket (make pbx)")
+	}
+	password := os.Getenv("FARELINE_ESL_PASSWORD")
+	if password == "" {
+		password = "ClueCon"
+	}
+	bin := reasonrd(t)
+	src := model(t)
+	photon, osrm := photonStub(t, nil), osrmStub(t)
+	t.Cleanup(photon.Close)
+	t.Cleanup(osrm.Close)
+	addr := freeAddr(t)
+	engine := "http://" + addr
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if testing.Verbose() {
+		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	svc, err := newService(engine, "", photon.URL, osrm.URL, "", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.TestAuth = true
+	p := newPBX(svc, "default", fs, password, agents, "loopback/%s/phones", "/var/lib/freeswitch/recordings", os.Getenv("FREESWITCH_RECORDINGS"))
+	withPBX(svc, p)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go p.Run(ctx)
+	integrations := httptest.NewServer(svc)
+	t.Cleanup(integrations.Close)
+	args := []string{"dev", "--listen", addr, "--watch", "0",
+		"--integrations", "Geocoder=" + integrations.URL + ",Routing=" + integrations.URL + ",Pbx=" + integrations.URL}
+	if ui != "" {
+		args = append(args, "--ui", ui)
+	}
+	run(t, engine, bin, append(args, src)...)
+	phones, err := dialESL(ctx, fs, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { phones.Close() })
+	c := &callCenter{engine: engine, admin: "Test role=admin", ann: uuidv4(), phones: phones, ctx: ctx, t: t}
+	c.agent = "Test actor=Auth.User:" + c.ann
+	line, queue, invitation := uuidv4(), uuidv4(), uuidv4()
+	accepted(t, call(t, engine, "/app/Office/Telephony.PhoneLines/PhoneLine.Add", c.admin,
+		`{"target":"`+line+`","args":{"lineName":"Austin","lineNumber":"+15125550100","lineGreeting":"Thank you for calling Fareline."}}`))
+	accepted(t, call(t, engine, "/app/Office/Telephony.CallQueues/CallQueue.Add", c.admin,
+		`{"target":"`+queue+`","args":{"queueName":"Bookings","queueLines":[{"line":"`+line+`","bookings":true,"riders":true}],"takeDrivers":true}}`))
+	accepted(t, call(t, engine, "/app/Office/Organization.Invitations/Invitation.Invite", c.admin,
+		`{"target":"`+invitation+`","args":{"personName":"Ann Baker","withRoles":[]}}`))
+	accepted(t, call(t, engine, "/app/Office/Organization.JoinStaff/Invitation.Accept", c.agent, `{"target":"`+invitation+`"}`))
+	accepted(t, call(t, engine, "/app/Office/Telephony.AgentCard/Agent.Enlist", c.admin,
+		`{"target":"`+c.ann+`","args":{"agentExtension":"1001","agentQueues":["`+queue+`"]}}`))
+	return c
+}
+
+// desk is whether the agent's desk is in the state.
+func (c *callCenter) desk(state string) func() bool {
+	return func() bool {
+		return strings.Contains(screen(c.t, c.engine, "/app/Office/Telephony.AgentDesk", c.agent), `"desk":"`+state+`"`)
+	}
+}
+
+// dialIn calls the line from a phone: its channel in the PBX is the test's
+// to press keys on and hang up.
+func (c *callCenter) dialIn(from string) string {
+	phone := uuidv4()
+	go func() {
+		_, _ = c.phones.BgAPI(c.ctx, "originate {origination_uuid="+phone+",origination_caller_id_number="+from+"}loopback/+15125550100/lines &park()")
+	}()
+	return phone
 }
 
 // uuidv4 is a random identifier the test gives a new record.

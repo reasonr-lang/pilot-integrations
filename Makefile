@@ -23,6 +23,8 @@ FREESWITCH ?= safarov/freeswitch:latest
 SIP_PASSWORD ?= fareline
 ESL_PASSWORD ?= ClueCon
 EXT_IP ?= 127.0.0.1
+# A pilot-ui web build for the browser agent's test (TestBrowserAgent).
+PILOT_UI ?=
 
 .PHONY: all check deps tools fmt-check vet lint test test-race map pbx pbx-stop test-pbx
 
@@ -79,4 +81,5 @@ pbx-stop:
 
 # The call center's test against the PBX (make pbx first).
 test-pbx:
-	cd src && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings $(GO) test -count=1 -run TestTelephony -v ./...
+	cd src && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings \
+	  PILOT_UI=$(PILOT_UI) $(GO) test -count=1 -run 'TestTelephony|TestBrowserAgent' -v ./...

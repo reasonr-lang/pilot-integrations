@@ -39,7 +39,7 @@ func main() {
 	testAuth := flag.Bool("test-auth", false, "answer the engine in test mode (reasonrd dev): without FARELINE_JWT_SECRET")
 	pbxAddr := flag.String("pbx", "", "FreeSWITCH's event socket (localhost:8021); empty — the Pbx system's requests are not answered")
 	pbxTenant := flag.String("pbx-tenant", "default", "the company whose lines the PBX serves")
-	pbxAgents := flag.String("pbx-agents", "user/%s@fareline.local", "the dial string of an agent's softphone, %s the extension")
+	pbxAgents := flag.String("pbx-agents", "[media_webrtc=true]user/%s@fareline.local", "the dial string of an agent's softphone, %s the extension: a browser's, over WebRTC")
 	pbxPhones := flag.String("pbx-phones", "loopback/%s/phones", "the dial string of a phone, %s the number: a carrier's gateway (sofia/gateway/carrier/%s) or, without one, the PBX's test phones")
 	pbxRecords := flag.String("pbx-records", "/var/lib/freeswitch/recordings", "where FreeSWITCH writes recordings")
 	pbxLocal := flag.String("pbx-records-local", "", "the same directory as the service sees it (a shared volume); empty — recordings are not uploaded")
