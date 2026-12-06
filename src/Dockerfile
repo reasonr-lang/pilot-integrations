@@ -3,7 +3,7 @@
 # (src/integrations). The build context is the repository's root (see
 # .dockerignore); make images runs:
 #
-#   docker build -f src/Dockerfile -t fareline-integrations:0.7.0 .
+#   docker build -f src/Dockerfile -t fareline-integrations:0.7.1 .
 FROM golang:1.27.4 AS build
 WORKDIR /src/integrations
 COPY src/integrations/go.mod src/integrations/go.sum ./
