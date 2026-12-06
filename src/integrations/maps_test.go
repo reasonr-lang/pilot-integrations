@@ -11,9 +11,22 @@ import (
 )
 
 // photonStub answers Photon's /api: the Texas Capitol for "capitol", the
-// airport for "airport", nothing else; it records the query.
+// airport for "airport", nothing else; and /reverse: Congress Avenue
+// downtown, nothing off the metro area (latitude over 31). It records the
+// query.
 func photonStub(t *testing.T, seen *string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/reverse" {
+			if seen != nil {
+				*seen = r.URL.RawQuery
+			}
+			if r.URL.Query().Get("lat") > "31" {
+				_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"type":"FeatureCollection","features":[{"geometry":{"coordinates":[-97.7431,30.2672]},"properties":{"housenumber":"110","street":"Congress Avenue","city":"Austin","state":"Texas"}}]}`))
+			return
+		}
 		if r.URL.Path != "/api" {
 			http.NotFound(w, r)
 			return
@@ -71,6 +84,29 @@ func TestSuggest(t *testing.T) {
 	seen = ""
 	if out, err := g.suggest(context.Background(), []byte(`{"text":" "}`)); err != nil || len(out.([]Place)) != 0 || seen != "" {
 		t.Errorf("an empty text: %v %v, asked %q", out, err, seen)
+	}
+}
+
+// TestReverse: the nearest address at a point keeps the point; off the map
+// there is none.
+func TestReverse(t *testing.T) {
+	var seen string
+	photon := photonStub(t, &seen)
+	defer photon.Close()
+	g := &geocoder{url: photon.URL, limit: 5, client: &http.Client{Timeout: time.Second}}
+	out, err := g.reverse(context.Background(), []byte(`{"lat":30.2675,"lon":-97.7428}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(out)
+	if string(got) != `[{"label":"110 Congress Avenue, Austin, TX","lat":30.2675,"lon":-97.7428}]` {
+		t.Errorf("places: %s", got)
+	}
+	if !strings.Contains(seen, "lat=30.2675") || !strings.Contains(seen, "limit=1") {
+		t.Errorf("the query: %s", seen)
+	}
+	if out, err := g.reverse(context.Background(), []byte(`{"lat":40.7,"lon":-74}`)); err != nil || len(out.([]Place)) != 0 {
+		t.Errorf("off the map: %v %v", out, err)
 	}
 }
 

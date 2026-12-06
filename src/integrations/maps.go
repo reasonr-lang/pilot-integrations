@@ -69,6 +69,40 @@ func (g *geocoder) suggest(ctx context.Context, body []byte) (any, error) {
 	return out, nil
 }
 
+// reverse is Geocoder.reverse on Photon: the nearest address the map knows
+// at a point, none off the map.
+func (g *geocoder) reverse(ctx context.Context, body []byte) (any, error) {
+	var req struct {
+		Lat float64 `json:"lat"`
+		Lon float64 `json:"lon"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	q := url.Values{
+		"lat":   {strconv.FormatFloat(req.Lat, 'f', -1, 64)},
+		"lon":   {strconv.FormatFloat(req.Lon, 'f', -1, 64)},
+		"limit": {"1"},
+		"lang":  {"en"},
+	}
+	var fc struct {
+		Features []struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"features"`
+	}
+	if err := getJSON(ctx, g.client, strings.TrimRight(g.url, "/")+"/reverse?"+q.Encode(), &fc); err != nil {
+		return nil, fmt.Errorf("photon: %w", err)
+	}
+	out := []Place{}
+	for _, f := range fc.Features {
+		if l := label(f.Properties); l != "" {
+			// The point stays the rider's: the pin is where they put it.
+			out = append(out, Place{Label: l, Lat: req.Lat, Lon: req.Lon})
+		}
+	}
+	return out, nil
+}
+
 // label writes a Photon feature as a US address: the name, the house
 // number and the street, the city, the state's abbreviation.
 func label(p map[string]any) string {

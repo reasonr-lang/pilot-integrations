@@ -105,6 +105,7 @@ func newService(engine, secret, photon, osrm, near string, log *slog.Logger) (*S
 		Roles:  map[string]string{"Geocoder": "geocoder", "Routing": "routing"},
 		Queries: map[string]QueryHandler{
 			"Geocoder/suggest": g.suggest,
+			"Geocoder/reverse": g.reverse,
 			"Routing/route":    r.route,
 		},
 		Log: log,
