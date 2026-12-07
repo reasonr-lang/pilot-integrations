@@ -249,7 +249,7 @@ func TestCardRide(t *testing.T) {
 		return strings.Contains(screen(t, engine, "/app/Rider/Payments.RiderCards", rider), `"status":"active"`)
 	},
 		"the card is saved")
-	out := call(t, engine, "/app/Rider/Booking.RiderBook/Ride.Request", rider,
+	out := call(t, engine, "/app/Rider/Booking.RiderHome/Ride.Request", rider,
 		`{"args":{"pickupAddress":"Texas Capitol","dropoffAddress":"Airport","vehicleClass":"economy","paidBy":"card"}}`)
 	ride := accepted(t, out)
 	waitFor(t, func() bool {
