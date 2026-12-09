@@ -61,9 +61,8 @@ The call center's PBX (`Pbx`) is [FreeSWITCH](https://signalwire.com/freeswitch)
 | `play(prompts, music)` | `speak` with flite for each prompt, then a hold tone | — |
 | `ringAgent` | `originate` the agent's softphone (`--pbx-agents`, a browser's over WebRTC) into the agent's conference | `Channel.Originated` first, the softphone's events; `Agent.SoftphoneFailed` |
 | `dial`, `ring` | `originate` a phone (`--pbx-phones`: a carrier's gateway, else the PBX's test phones) into a conference, or parked | `Channel.Originated` first; `Call.DialFailed` |
-| `transfer`, `move` | `uuid_transfer` into a conference | `Channel.Joined` |
+| `transfer` | `uuid_transfer` into a conference | `Channel.Joined` |
 | `hold`, `resume` | `conference … deaf`/`mute`, `undeaf`/`unmute` | — |
-| `record`, `stopRecording` | `conference … recording start`/`stop` | the file uploaded to the engine, `Recording.Saved` |
 
 | PBX event | Command |
 |---|---|
@@ -71,12 +70,12 @@ The call center's PBX (`Pbx`) is [FreeSWITCH](https://signalwire.com/freeswitch)
 | `CHANNEL_ANSWER`, `DTMF`, `CHANNEL_HANGUP_COMPLETE` | `Answered`, `Dtmf(digit, from)`, `HungUp(busy)` |
 | `conference::maintenance` `add-member` | `Joined(room, memberId)` |
 
-Agents' softphones (pilot-ui's `Softphone`) register over SIP on `ws://<host>:5066` as users 1001–1020 with the password `FARELINE_SIP_PASSWORD`; `EXT_IP` is the address their media reach FreeSWITCH at. `make pbx` runs FreeSWITCH in Docker; recordings land in `data/recordings`, which the service reads (`--pbx-records-local`) and uploads.
+Agents' softphones (pilot-ui's `Softphone`) register over SIP on `ws://<host>:5066` as users 1001–1020 with the password `FARELINE_SIP_PASSWORD`; `EXT_IP` is the address their media reach FreeSWITCH at. `make pbx` runs FreeSWITCH in Docker.
 
-The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it; a driver saves a card and tops the balance up by it, and the ledger has the top-up; the robot's choices on stubs of the engine and OSRM's table, and the demo "A day of rides" (six drivers, twelve rides), where the robot assigns every ride and the drivers drive them. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode. `make test-pbx` runs the call center against FreeSWITCH (`make pbx` first): a stranger's call reaches the agent, a rider cancels a ride by pressing 1 then 0, the agent adds a driver and leaves the rider and the driver talking; with `PILOT_UI` (a pilot-ui web build) an incoming call reaches an agent in Chromium, whose softphone talks to FreeSWITCH over WebRTC.
+The tests run the service against stubs of Photon, OSRM and the Stripe API, and the model on `reasonrd` from PATH (or `REASONRD`) with this service: an operator books a ride, and its addresses, route and fare come from the map; a rider saves a card, books by card, Stripe holds the fare, and cancelling releases it; a driver saves a card and tops the balance up by it, and the ledger has the top-up; the robot's choices on stubs of the engine and OSRM's table, and the demo "A day of rides" (six drivers, twelve rides), where the robot assigns every ride and the drivers drive them. `STRIPE_MOCK=http://localhost:12111` runs the card ride on stripe-mock, `STRIPE_SECRET_KEY=sk_test_…` on an account's test mode. `make test-pbx` runs the call center against FreeSWITCH (`make pbx` first): a stranger's call reaches the agent, a rider cancels a ride by pressing 1 then 0; with `PILOT_UI` (a pilot-ui web build) an incoming call reaches an agent in Chromium, whose softphone talks to FreeSWITCH over WebRTC.
 
 ```sh
-make check   # gofmt, vet, staticcheck, the tests (make deps first; reasonrd from PATH: make tools)
+make check   # gofmt, vet, staticcheck, the tests (make tools, then make deps: the model and its reasonrd with the pilot's native modules)
 make build    # bin/fareline-integrations
 make images   # the fareline-integrations image (src/Dockerfile, the context is this directory)
 ```

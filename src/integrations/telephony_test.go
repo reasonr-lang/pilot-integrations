@@ -15,14 +15,10 @@ import (
 // service as the Pbx system. Riders' and drivers' phones are the PBX's
 // loopback channels into its test context "phones"; the agent's softphone
 // is one into "softphones", which answers at once. A stranger's call
-// reaches the agent; a rider cancels a ride by pressing 1, then 0; the
-// agent adds a driver to the conversation and leaves the rider and the
-// driver talking. With FREESWITCH_RECORDINGS (the PBX's recordings
-// directory as this test sees it) the conversation's recording is uploaded.
+// reaches the agent; a rider cancels a ride by pressing 1, then 0.
 func TestTelephony(t *testing.T) {
 	c := newCallCenter(t, "", "loopback/%s/softphones")
 	engine, admin, agent, ann, phones := c.engine, c.admin, c.agent, c.ann, c.phones
-	records := os.Getenv("FREESWITCH_RECORDINGS")
 	desk := c.desk
 	accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.StartShift", agent, `{"target":"`+ann+`"}`))
 	waitFor(t, desk("away"), "the softphone is in the agent's conference")
@@ -48,11 +44,6 @@ func TestTelephony(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitFor(t, desk("available"), "the conversation ends")
-		if records != "" {
-			waitFor(t, func() bool {
-				return strings.Contains(screen(t, engine, "/app/Office/Telephony.Recordings", admin), `"audio":{`)
-			}, "the recording is uploaded")
-		}
 	})
 
 	t.Run("a rider cancels a ride by phone", func(t *testing.T) {
@@ -74,37 +65,6 @@ func TestTelephony(t *testing.T) {
 			return strings.Contains(screen(t, engine, "/app/Office/Booking.RideCard?rideId="+ride, admin), `"status":"cancelled"`)
 		}, "the ride is cancelled")
 		waitFor(t, calls(`"outcome":"Cancelled the ride by phone"`), "the call says goodbye and ends")
-	})
-
-	t.Run("the agent leaves the rider and the driver talking", func(t *testing.T) {
-		accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.GoAvailable", agent, `{"target":"`+ann+`"}`))
-		rider := dialIn("+15125550140")
-		waitFor(t, desk("ringing"), "the agent's phone rings")
-		accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.Answer", agent, `{"target":"`+ann+`"}`))
-		waitFor(t, desk("talking"), "the rider joins the agent")
-		accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.Dial", agent,
-			`{"target":"`+ann+`","args":{"number":"+15125550101"}}`))
-		waitFor(t, desk("conference"), "the driver answers: a conference of three")
-		accepted(t, call(t, engine, "/app/Office/Telephony.AgentDesk/Agent.HandOff", agent, `{"target":"`+ann+`"}`))
-		waitFor(t, desk("available"), "the agent is free")
-		waitFor(t, calls(`"status":"direct"`), "the rider and the driver talk")
-		room := ""
-		waitFor(t, func() bool {
-			out, _ := phones.API("conference list")
-			for _, l := range strings.Split(out, "\n") {
-				if strings.HasPrefix(l, "+OK Conference call-") && strings.Contains(l, "2 members") {
-					room = l
-				}
-			}
-			return room != ""
-		}, "the rider and the driver are in their own conference")
-		if _, err := phones.API("uuid_kill " + rider); err != nil {
-			t.Fatal(err)
-		}
-		waitFor(t, calls(`"outcome":"The conversation ended"`), "the call ends")
-		if strings.Contains(screen(t, engine, "/app/Office/Telephony.Calls", admin), `"phone":"+15125550100"`) {
-			t.Error("the driver's phone made a call of its own")
-		}
 	})
 }
 
@@ -146,7 +106,7 @@ func newCallCenter(t *testing.T, ui, agents string) *callCenter {
 		t.Fatal(err)
 	}
 	svc.TestAuth = true
-	p := newPBX(svc, "default", fs, password, agents, "loopback/%s/phones", "/var/lib/freeswitch/recordings", os.Getenv("FREESWITCH_RECORDINGS"))
+	p := newPBX(svc, "default", fs, password, agents, "loopback/%s/phones")
 	withPBX(svc, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

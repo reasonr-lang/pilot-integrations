@@ -1,12 +1,14 @@
 GO ?= go
-# The framework tools (reasonr, reasonrd: make tools) and the model this
+# The framework tools (reasonr, reasonr-build: make tools) and the model this
 # service is built against: pilot-model at the tag MODEL, checked out by
-# make deps into .deps/pilot-model with its modules in the module cache.
+# make deps into .deps/pilot-model with its modules in the module cache, and
+# the model's reasonrd (its reasonrd.yaml: the engine with the pilot's
+# native modules, which the standard reasonrd does not link).
 # PILOT_MODEL=<a checkout of pilot-model> takes another one.
-# reasonr from reasonr-compiler at COMPILER, reasonrd from reasonr-dist at REASONR.
-COMPILER ?= v0.7.2
-REASONR ?= v0.7.2
-MODEL ?= v0.7.2
+# reasonr from reasonr-compiler at COMPILER, reasonr-build from reasonr-engine at REASONR.
+COMPILER ?= v0.7.3
+REASONR ?= v0.7.3
+MODEL ?= v0.7.3
 PILOT_MODEL ?= .deps/pilot-model
 export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 
@@ -17,8 +19,8 @@ OSRM ?= ghcr.io/project-osrm/osrm-backend:v5.27.1
 
 # The PBX: FreeSWITCH with freeswitch/ as its configuration (make pbx). Its
 # event socket is localhost:8021, browsers' softphones register over SIP on
-# ws://localhost:5066; recordings land in data/recordings. EXT_IP is the
-# address the softphones reach its media at.
+# ws://localhost:5066. EXT_IP is the address the softphones reach its
+# media at.
 FREESWITCH ?= safarov/freeswitch:latest
 SIP_PASSWORD ?= fareline
 ESL_PASSWORD ?= ClueCon
@@ -37,10 +39,11 @@ deps:
 	  rm -rf .deps/pilot-model && git clone -q --depth 1 --branch $(MODEL) https://github.com/tycheg/pilot-model .deps/pilot-model; \
 	fi
 	cd "$(PILOT_MODEL)" && reasonr mod download
+	cd "$(PILOT_MODEL)" && reasonr-build -f reasonrd.yaml -o "$$($(GO) env GOPATH)/bin/reasonrd"
 
 tools:
 	$(GO) install github.com/tycheg/reasonr-compiler/cmd/reasonr@$(COMPILER)
-	$(GO) install github.com/tycheg/reasonr-dist/cmd/reasonrd@$(REASONR)
+	$(GO) install github.com/tycheg/reasonr-engine/cmd/reasonr-build@$(REASONR)
 
 fmt-check:
 	@out=$$(gofmt -l src); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
@@ -64,7 +67,7 @@ build:
 
 # The fareline-integrations image: src/Dockerfile, the context is this directory.
 images:
-	docker build -f src/Dockerfile -t fareline-integrations:0.7.2 .
+	docker build -f src/Dockerfile -t fareline-integrations:0.7.3 .
 
 # The routing graph of the metro area in data/ for compose.yaml.
 map:
@@ -75,19 +78,17 @@ map:
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-customize /data/austin.osrm
 
 pbx:
-	mkdir -p data/recordings
 	docker rm -f fareline-pbx >/dev/null 2>&1 || true
 	docker run -d --name fareline-pbx --platform linux/amd64 \
-	  -v "$(CURDIR)/freeswitch:/etc/freeswitch" -v "$(CURDIR)/data/recordings:/var/lib/freeswitch/recordings" \
+	  -v "$(CURDIR)/freeswitch:/etc/freeswitch" \
 	  -e FARELINE_SIP_PASSWORD=$(SIP_PASSWORD) -e FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) -e FARELINE_EXT_IP=$(EXT_IP) \
 	  -p 8021:8021 -p 5060:5060/udp -p 5066:5066 -p 16384-16484:16384-16484/udp $(FREESWITCH)
 	until docker exec fareline-pbx fs_cli -p $(ESL_PASSWORD) -x status >/dev/null 2>&1; do sleep 1; done
-	docker exec fareline-pbx sh -c 'chmod 777 /var/lib/freeswitch/recordings'
 
 pbx-stop:
 	docker rm -f fareline-pbx
 
 # The call center's test against the PBX (make pbx first).
 test-pbx:
-	cd src/integrations && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) FREESWITCH_RECORDINGS=$(CURDIR)/data/recordings \
+	cd src/integrations && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) \
 	  PILOT_UI=$(PILOT_UI) $(GO) test -count=1 -run 'TestTelephony|TestBrowserAgent' -v ./...

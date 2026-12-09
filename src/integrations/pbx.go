@@ -15,21 +15,15 @@ package main
 // call) is reported with Channel.Originated before the PBX dials it, so the
 // model knows whose its events are; a dial the PBX cannot make is
 // Call.DialFailed or Agent.SoftphoneFailed. Prompts are the model's text,
-// spoken by flite; a recording of a conference is uploaded to the engine's
-// files and reported with Recording.Saved.
+// spoken by flite.
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -45,16 +39,12 @@ type pbx struct {
 	// agents is the dial string of an agent's softphone, %s the extension;
 	// phones of a rider's or a driver's phone, %s the number.
 	agents, phones string
-	// records is the directory FreeSWITCH writes recordings to; local the
-	// same directory as the service sees it (a shared volume).
-	records, local string
 	log            *slog.Logger
 
 	mu      sync.Mutex
 	esl     *esl
 	known   map[string]bool   // the channels the model knows
 	members map[string]member // a channel's conference and member id
-	files   map[string]string // a recording's file name
 }
 
 type member struct{ room, id string }
@@ -66,12 +56,12 @@ const linesContext = "lines"
 // pbxEvents are the PBX's events the service turns into commands.
 var pbxEvents = []string{"CHANNEL_PARK", "CHANNEL_ANSWER", "CHANNEL_HANGUP_COMPLETE", "DTMF", "CUSTOM", "conference::maintenance"}
 
-func newPBX(svc *Service, tenant, addr, password, agents, phones, records, local string) *pbx {
+func newPBX(svc *Service, tenant, addr, password, agents, phones string) *pbx {
 	return &pbx{
 		svc: svc, tenant: tenant, addr: addr, pass: password,
-		agents: agents, phones: phones, records: records, local: local,
+		agents: agents, phones: phones,
 		log:   svc.Log,
-		known: map[string]bool{}, members: map[string]member{}, files: map[string]string{},
+		known: map[string]bool{}, members: map[string]member{},
 	}
 }
 
@@ -83,8 +73,8 @@ func withPBX(s *Service, p *pbx) {
 	}
 	for name, h := range map[string]Handler{
 		"answer": p.answer, "play": p.play, "stopPlaying": p.stopPlaying, "hangup": p.hangup, "park": p.park,
-		"ringAgent": p.ringAgent, "dial": p.dial, "ring": p.ring, "transfer": p.transfer, "move": p.move,
-		"hold": p.hold, "resume": p.resume, "record": p.record, "stopRecording": p.stopRecording,
+		"ringAgent": p.ringAgent, "dial": p.dial, "ring": p.ring, "transfer": p.transfer,
+		"hold": p.hold, "resume": p.resume,
 	} {
 		s.Handlers["Pbx/"+name] = h
 	}
@@ -217,8 +207,7 @@ type channelReq struct {
 	Prompts   []string `json:"prompts"`
 	Music     bool     `json:"music"`
 	// the conference to transfer or move the channel to
-	Conference   string `json:"conference"`
-	ToConference string `json:"toConference"`
+	Conference string `json:"conference"`
 }
 
 func (p *pbx) api(cmd string) error {
@@ -325,18 +314,6 @@ func (p *pbx) transfer(_ context.Context, body []byte) (*Reply, error) {
 		return nil, fmt.Errorf("not a conference: %q", r.Conference)
 	}
 	return nil, p.api("uuid_transfer " + r.ChannelID + " conference:" + r.Conference + "@default inline")
-}
-
-// move takes a channel out of its conference into another one.
-func (p *pbx) move(_ context.Context, body []byte) (*Reply, error) {
-	r, err := p.channel(body)
-	if err != nil {
-		return nil, err
-	}
-	if !roomRe.MatchString(r.ToConference) {
-		return nil, fmt.Errorf("not a conference: %q", r.ToConference)
-	}
-	return nil, p.api("uuid_transfer " + r.ChannelID + " conference:" + r.ToConference + "@default inline")
 }
 
 // hold: the member hears nothing and is not heard.
@@ -449,94 +426,6 @@ func (p *pbx) originate(ctx context.Context, dest, callerID, then string, owner 
 		return &Reply{Path: failed, Args: map[string]string{"cause": cause}}, nil
 	}
 	return nil, nil
-}
-
-type recordReq struct {
-	RecordingID string `json:"recordingId"`
-	Conference  string `json:"conference"`
-}
-
-// fileRe is what of a recording's id makes its file name.
-var fileRe = regexp.MustCompile(`[^0-9A-Za-z_.@+-]`)
-
-// record starts recording the conference.
-func (p *pbx) record(_ context.Context, body []byte) (*Reply, error) {
-	r, err := decode[recordReq](body)
-	if err != nil {
-		return nil, err
-	}
-	if !roomRe.MatchString(r.Conference) {
-		return nil, fmt.Errorf("not a conference: %q", r.Conference)
-	}
-	name := fileRe.ReplaceAllString(r.RecordingID, "_") + ".wav"
-	p.mu.Lock()
-	p.files[r.RecordingID] = name
-	p.mu.Unlock()
-	return nil, p.api("conference " + r.Conference + " recording start " + p.records + "/" + name)
-}
-
-// stopRecording stops it, uploads the file to the engine and reports it.
-func (p *pbx) stopRecording(ctx context.Context, body []byte) (*Reply, error) {
-	r, err := decode[recordReq](body)
-	if err != nil {
-		return nil, err
-	}
-	p.mu.Lock()
-	name, found := p.files[r.RecordingID]
-	delete(p.files, r.RecordingID)
-	p.mu.Unlock()
-	if !found {
-		name = fileRe.ReplaceAllString(r.RecordingID, "_") + ".wav"
-	}
-	if roomRe.MatchString(r.Conference) {
-		// The conference may be gone with its last member: the recording
-		// stopped with it.
-		_ = p.api("conference " + r.Conference + " recording stop " + p.records + "/" + name)
-	}
-	if p.local == "" {
-		return nil, nil
-	}
-	local := filepath.Join(p.local, name)
-	var data []byte
-	for i := 0; i < 20; i++ { // FreeSWITCH closes the file a moment after
-		if data, err = os.ReadFile(local); err == nil && len(data) > 44 {
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the recording %s: %w", local, err)
-	}
-	file, err := p.upload(ctx, name, data)
-	if err != nil {
-		return nil, err
-	}
-	_ = os.Remove(local)
-	return &Reply{Path: "/api/Telephony.Recording/" + url.PathEscape(r.RecordingID) + "/Saved",
-		Args: map[string]any{"recordedAudio": file}}, nil
-}
-
-// upload puts a file to the engine's files as the role pbx and gives the
-// file the engine made of it.
-func (p *pbx) upload(ctx context.Context, name string, data []byte) (json.RawMessage, error) {
-	s := p.svc
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(s.Engine, "/")+"/api/files?name="+url.QueryEscape(name), bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "audio/wav")
-	s.authorize(req, "Pbx", p.tenant)
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("the engine did not take the recording: %d %s", resp.StatusCode, out)
-	}
-	return out, nil
 }
 
 // newUUID is a random uuid for a channel the service opens.

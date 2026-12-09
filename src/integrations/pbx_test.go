@@ -128,10 +128,6 @@ func (e *engineCalls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	e.calls = append(e.calls, r.URL.Path+" "+strings.TrimSpace(string(b)))
 	e.mu.Unlock()
-	if r.URL.Path == "/api/files" {
-		_, _ = io.WriteString(w, `{"id":"f1","name":"rec.wav","media":"audio/wav","size":48}`)
-		return
-	}
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -159,7 +155,7 @@ func pbxFixture(t *testing.T) (*pbx, *fakeESL, *engineCalls) {
 	engine := httptest.NewServer(calls)
 	t.Cleanup(engine.Close)
 	s := &Service{Engine: engine.URL, TestAuth: true, Roles: map[string]string{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	p := newPBX(s, "default", esl.ln.Addr().String(), "ClueCon", "user/%s@fareline.local", "loopback/%s/phones", "/recordings", "")
+	p := newPBX(s, "default", esl.ln.Addr().String(), "ClueCon", "user/%s@fareline.local", "loopback/%s/phones")
 	withPBX(s, p)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -239,7 +235,6 @@ func TestPBXRequests(t *testing.T) {
 	run(p.play, `{"channelId":"c1","prompts":["Thank you | for calling."],"music":true}`)
 	run(p.stopPlaying, `{"channelId":"c1"}`)
 	run(p.transfer, `{"channelId":"c1","conference":"agent-0a"}`)
-	run(p.move, `{"channelId":"c1","toConference":"call-in-1"}`)
 	run(p.park, `{"channelId":"c1"}`)
 	run(p.hangup, `{"channelId":"c1"}`)
 	got := strings.Join(esl.commands()[2:], "\n")
@@ -249,7 +244,6 @@ func TestPBXRequests(t *testing.T) {
 		"sendmsg c1\ncall-command: execute\nexecute-app-name: speak\nexecute-app-arg: flite|kal|Thank you   for calling.\nevent-lock: true",
 		"sendmsg c1\ncall-command: execute\nexecute-app-name: playback\nexecute-app-arg: " + holdMusic + "\nevent-lock: true",
 		"api uuid_transfer c1 conference:agent-0a@default inline",
-		"api uuid_transfer c1 conference:call-in-1@default inline",
 		"api uuid_park c1",
 		"api uuid_kill c1",
 	} {
