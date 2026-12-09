@@ -40,6 +40,9 @@ type QueryHandler func(ctx context.Context, body []byte) (any, error)
 type Service struct {
 	Engine string // the engine API address
 	Secret []byte // the shared secret of the engine's auth: jwt — signing system tokens
+	// Keycloak: the systems answer with their service accounts' tokens in
+	// the tenant's realm (client credentials) instead of the shared secret.
+	Keycloak *clientCredentials
 	// TestAuth: answer the engine in test mode (reasonrd dev):
 	// Authorization: Test role=<role>, tenant=<tenant> instead of a token.
 	TestAuth bool
@@ -199,15 +202,25 @@ func (s *Service) answer(system, tenant string, reply *Reply) {
 }
 
 // authorize signs a request to the engine as the system's role.
-func (s *Service) authorize(req *http.Request, system, tenant string) {
-	if s.TestAuth {
-		req.Header.Set("Authorization", "Test role="+s.Roles[system]+", tenant="+tenant)
-		return
+func (s *Service) authorize(ctx context.Context, req *http.Request, system, tenant string) error {
+	role := s.Roles[system]
+	switch {
+	case s.TestAuth:
+		req.Header.Set("Authorization", "Test role="+role+", tenant="+tenant)
+		return nil
+	case s.Keycloak != nil:
+		token, err := s.Keycloak.token(ctx, role, tenant)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	default:
+		now := time.Now()
+		token := signHS256(s.Secret, map[string]any{"tid": "*", "roles": []string{role}, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	now := time.Now()
-	token := signHS256(s.Secret, map[string]any{"tid": "*", "roles": []string{s.Roles[system]}, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
-	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Reasonr-Tenant", tenant)
+	return nil
 }
 
 func (s *Service) send(ctx context.Context, system, tenant string, reply *Reply) (int, string, error) {
@@ -220,7 +233,9 @@ func (s *Service) send(ctx context.Context, system, tenant string, reply *Reply)
 	if err != nil {
 		return 0, "", err
 	}
-	s.authorize(req, system, tenant)
+	if err := s.authorize(ctx, req, system, tenant); err != nil {
+		return 0, "", err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {

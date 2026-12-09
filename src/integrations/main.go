@@ -5,9 +5,11 @@
 // cards and the payments of card rides (Stripe) on the Stripe API — an
 // account's test mode with STRIPE_SECRET_KEY, or stripe-mock (--stripe).
 // Requests the engine sends are answered with model API commands with the
-// system's token: FARELINE_JWT_SECRET is the secret shared with the
-// engine's auth: jwt; with --test-auth — with the test mode header
-// (reasonrd dev). Stripe's events come to /stripe/webhook, signed with
+// system's token: with --keycloak — its service account's in the tenant's
+// realm (client credentials; the secrets come from REASONR_SYSTEMS_SECRET,
+// as reasonr-auth's realm makes them); without — signed by
+// FARELINE_JWT_SECRET, the secret shared with the engine's auth: jwt; with
+// --test-auth — the test mode header (reasonrd dev). Stripe's events come to /stripe/webhook, signed with
 // STRIPE_WEBHOOK_SECRET. The call center's PBX (Pbx) is FreeSWITCH on its
 // event socket (--pbx, the password FARELINE_ESL_PASSWORD): the service
 // drives its calls and reports their events to the model.
@@ -37,6 +39,7 @@ func main() {
 	stripe := flag.String("stripe", "https://api.stripe.com", "the Stripe API: Stripe, or stripe-mock (http://localhost:12111)")
 	stripeMock := flag.Bool("stripe-mock", false, "the Stripe API is stripe-mock: its fixed answers are the outcomes asked for")
 	testAuth := flag.Bool("test-auth", false, "answer the engine in test mode (reasonrd dev): without FARELINE_JWT_SECRET")
+	keycloak := flag.String("keycloak", "", "Keycloak's address: answer as the systems' service accounts in each tenant's realm, by REASONR_SYSTEMS_SECRET")
 	pbxAddr := flag.String("pbx", "", "FreeSWITCH's event socket (localhost:8021); empty — the Pbx system's requests are not answered")
 	pbxTenant := flag.String("pbx-tenant", "default", "the company whose lines the PBX serves")
 	pbxAgents := flag.String("pbx-agents", "[media_webrtc=true]user/%s@fareline.local", "the dial string of an agent's softphone, %s the extension: a browser's, over WebRTC")
@@ -55,8 +58,15 @@ func main() {
 			log.Warn("no STRIPE_SECRET_KEY: Stripe's requests are not answered")
 		}
 	}
-	if err == nil && secret == "" && !*testAuth {
-		err = fmt.Errorf("set FARELINE_JWT_SECRET or --test-auth")
+	if err == nil && *keycloak != "" {
+		master := os.Getenv("REASONR_SYSTEMS_SECRET")
+		if master == "" {
+			err = fmt.Errorf("--keycloak needs REASONR_SYSTEMS_SECRET")
+		}
+		s.Keycloak = &clientCredentials{keycloak: *keycloak, master: []byte(master), client: &http.Client{Timeout: 10 * time.Second}}
+	}
+	if err == nil && secret == "" && *keycloak == "" && !*testAuth {
+		err = fmt.Errorf("set --keycloak, FARELINE_JWT_SECRET or --test-auth")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fareline-integrations:", err)

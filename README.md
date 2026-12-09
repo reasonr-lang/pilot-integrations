@@ -46,6 +46,13 @@ reasonrd --config engine.yaml --model .deps/pilot-model/src &
 (cd src/integrations && go run . --engine http://localhost:8080)
 ```
 
+In production (`pilot-platform`) the engine signs people and machines in through a Keycloak realm per tenant, and there is no shared secret: with `--keycloak <address>` the service answers as the service account `system-<role>` of the tenant's realm (client credentials). The authentication module's realm makes these accounts with secrets derived from one master secret, `REASONR_SYSTEMS_SECRET`, which the service keeps too. `TestKeycloak` checks it against a running Keycloak and engine:
+
+```sh
+(cd src/integrations && FARELINE_KEYCLOAK=http://localhost:8180 FARELINE_ENGINE=http://localhost:8095 \
+  REASONR_SYSTEMS_SECRET=… go test -run TestKeycloak)
+```
+
 The dispatch robot (`Matching`, `--robot`, on by default) reads the model as the role `matching` and routes by OSRM's table service (`--osrm`); the speed of the night is in the company's time (`--zone`):
 
 | Request | What the robot does | Answer |
