@@ -6,9 +6,9 @@ GO ?= go
 # native modules, which the standard reasonrd does not link).
 # PILOT_MODEL=<a checkout of pilot-model> takes another one.
 # reasonr from reasonr-compiler at COMPILER, reasonr-build from reasonr-engine at REASONR.
-COMPILER ?= v0.7.9
-REASONR ?= v0.7.9
-MODEL ?= v0.7.9
+COMPILER ?= v0.7.10
+REASONR ?= v0.7.10
+MODEL ?= v0.7.10
 PILOT_MODEL ?= .deps/pilot-model
 export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 
@@ -67,7 +67,7 @@ build:
 
 # The fareline-integrations image: src/Dockerfile, the context is this directory.
 images:
-	docker build -f src/Dockerfile -t fareline-integrations:0.7.9 .
+	docker build -f src/Dockerfile -t fareline-integrations:0.7.10 .
 
 # The routing graph of the metro area in data/ for compose.yaml.
 map:
