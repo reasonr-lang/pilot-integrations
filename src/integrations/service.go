@@ -17,6 +17,9 @@ import (
 type Reply struct {
 	Path string // for example /api/Trip/{id}/DriverFound
 	Args any    // the command arguments; nil — no arguments
+	// Trace is the traceparent the answer continues: the engine's request's
+	// (compiler plan 0048, §4); "" — none.
+	Trace string
 }
 
 // Handler runs an engine request: body is the request arguments in
@@ -112,7 +115,7 @@ func (s *Service) request(w http.ResponseWriter, r *http.Request) {
 	if dup {
 		return
 	}
-	go s.run(system, name, tenant, key, h, body)
+	go s.run(system, name, tenant, key, r.Header.Get("traceparent"), h, body)
 }
 
 // query answers an external query of the engine: its JWT is the engine's,
@@ -163,7 +166,7 @@ func requestOf(ctx context.Context) request {
 }
 
 // run runs a request and sends the answer.
-func (s *Service) run(system, name, tenant, key string, h Handler, body []byte) {
+func (s *Service) run(system, name, tenant, key, trace string, h Handler, body []byte) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	reply, err := h(context.WithValue(ctx, requestKey{}, request{tenant: tenant, key: key}), body)
@@ -173,6 +176,9 @@ func (s *Service) run(system, name, tenant, key string, h Handler, body []byte) 
 	}
 	if reply == nil {
 		return
+	}
+	if reply.Trace == "" {
+		reply.Trace = trace // the answer is in the engine's trace of the request
 	}
 	s.answer(system, tenant, reply)
 }
@@ -237,6 +243,9 @@ func (s *Service) send(ctx context.Context, system, tenant string, reply *Reply)
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if reply.Trace != "" {
+		req.Header.Set("traceparent", reply.Trace)
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return 0, "", err
