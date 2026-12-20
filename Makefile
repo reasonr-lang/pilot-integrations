@@ -17,6 +17,12 @@ export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 MAP_URL ?= https://download.bbbike.org/osm/bbbike/Austin/Austin.osm.pbf
 OSRM ?= ghcr.io/project-osrm/osrm-backend:v5.27.1
 
+# The address index of Texas for Photon (make photon): GraphHopper's dump of
+# the US Photon index, Texas's places kept of it as it streams in.
+PHOTON_DUMP ?= https://download1.graphhopper.com/public/north-america/usa/photon-dump-usa-1.0-latest.jsonl.zst
+PHOTON ?= 1.3.0
+PHOTON_JAR := data/photon/photon-$(PHOTON).jar
+
 # The PBX: FreeSWITCH with freeswitch/ as its configuration (make pbx). Its
 # event socket is localhost:8021, browsers' softphones register over SIP on
 # ws://localhost:5066. EXT_IP is the address the softphones reach its
@@ -28,7 +34,7 @@ EXT_IP ?= 127.0.0.1
 # A pilot-ui web build for the browser agent's test (TestBrowserAgent).
 PILOT_UI ?=
 
-.PHONY: all check deps tools fmt-check vet lint test test-race build images map pbx pbx-stop test-pbx
+.PHONY: all check deps tools fmt-check vet lint test test-race build images map photon pbx pbx-stop test-pbx
 
 all: check
 
@@ -65,9 +71,15 @@ test-race:
 build:
 	cd src/integrations && CGO_ENABLED=0 $(GO) build -o ../../bin/fareline-integrations .
 
-# The fareline-integrations image: src/Dockerfile, the context is this directory.
+# The fareline-integrations image: src/Dockerfile, the context is this
+# directory; fareline-osrm, OSRM with the graph of make map baked in; and
+# fareline-photon, Photon with the index of make photon baked in.
 images:
 	docker build -f src/Dockerfile -t fareline-integrations:0.7.10 .
+	test -f data/austin.osrm.mldgr || $(MAKE) map
+	docker build -f src/osrm.Dockerfile -t fareline-osrm:0.7.10 data
+	test -d data/photon/photon_data || $(MAKE) photon
+	docker build -f src/photon.Dockerfile -t fareline-photon:0.7.10 data/photon
 
 # The routing graph of the metro area in data/ for compose.yaml.
 map:
@@ -76,6 +88,19 @@ map:
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-extract -p /opt/car.lua /data/austin.osm.pbf
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-partition /data/austin.osrm
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-customize /data/austin.osrm
+
+# The address index of Texas in data/photon/photon_data: the US dump streams
+# through cmd/photonregion, which keeps the places of Texas (data/photon/
+# texas.jsonl, the country never on the disk), and Photon imports them.
+photon:
+	mkdir -p data/photon
+	test -f $(PHOTON_JAR) || curl -fL -o $(PHOTON_JAR) https://github.com/komoot/photon/releases/download/$(PHOTON)/photon-$(PHOTON).jar
+	test -s data/photon/texas.jsonl || docker run --rm -v "$(CURDIR):/w" -w /w/src/integrations golang:1.27-bookworm bash -c \
+	  'apt-get update -qq && apt-get install -y -qq zstd >/dev/null && set -o pipefail; \
+	  curl -fsSL $(PHOTON_DUMP) | zstd -dc | go run ./cmd/photonregion -state TX > /w/data/photon/texas.jsonl.part && mv /w/data/photon/texas.jsonl.part /w/data/photon/texas.jsonl'
+	rm -rf data/photon/photon_data
+	docker run --rm -v "$(CURDIR)/data/photon:/photon" eclipse-temurin:21-jre \
+	  java -Xmx3g -jar /photon/photon-$(PHOTON).jar import -import-file /photon/texas.jsonl -languages en,es -data-dir /photon
 
 pbx:
 	docker rm -f fareline-pbx >/dev/null 2>&1 || true
