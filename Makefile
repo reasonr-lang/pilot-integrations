@@ -6,9 +6,9 @@ GO ?= go
 # native modules, which the standard reasonrd does not link).
 # PILOT_MODEL=<a checkout of pilot-model> takes another one.
 # reasonr from reasonr-compiler at COMPILER, reasonr-build from reasonr-engine at REASONR.
-COMPILER ?= v0.7.10
-REASONR ?= v0.7.10
-MODEL ?= v0.7.10
+COMPILER ?= v0.7.11
+REASONR ?= v0.7.11
+MODEL ?= v0.7.11
 PILOT_MODEL ?= .deps/pilot-model
 export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 
@@ -75,7 +75,7 @@ build:
 # directory; fareline-osrm, OSRM with the graph of make map baked in; and
 # fareline-photon, Photon with the index of make photon baked in.
 images:
-	docker build -f src/Dockerfile -t fareline-integrations:0.7.10 .
+	docker build -f src/Dockerfile -t fareline-integrations:0.7.11 .
 	test -f data/austin.osrm.mldgr || $(MAKE) map
 	docker build -f src/osrm.Dockerfile -t fareline-osrm:0.7.10 data
 	test -d data/photon/photon_data || $(MAKE) photon
