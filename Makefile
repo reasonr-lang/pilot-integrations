@@ -65,9 +65,12 @@ test-race:
 build:
 	cd src/integrations && CGO_ENABLED=0 $(GO) build -o ../../bin/fareline-integrations .
 
-# The fareline-integrations image: src/Dockerfile, the context is this directory.
+# The fareline-integrations image: src/Dockerfile, the context is this
+# directory; and fareline-osrm, OSRM with the graph of make map baked in.
 images:
 	docker build -f src/Dockerfile -t fareline-integrations:0.7.10 .
+	test -f data/austin.osrm.mldgr || $(MAKE) map
+	docker build -f src/osrm.Dockerfile -t fareline-osrm:0.7.10 data
 
 # The routing graph of the metro area in data/ for compose.yaml.
 map:
