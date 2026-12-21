@@ -42,14 +42,14 @@ check: fmt-check vet lint test
 
 deps:
 	if [ "$(PILOT_MODEL)" = "$(CURDIR)/.deps/pilot-model" ]; then \
-	  rm -rf .deps/pilot-model && git clone -q --depth 1 --branch $(MODEL) https://github.com/tycheg/pilot-model .deps/pilot-model; \
+	  rm -rf .deps/pilot-model && git clone -q --depth 1 --branch $(MODEL) https://github.com/reasonr-lang/pilot-model .deps/pilot-model; \
 	fi
 	cd "$(PILOT_MODEL)" && reasonr mod download
 	cd "$(PILOT_MODEL)" && reasonr-build -f reasonrd.yaml -o "$$($(GO) env GOPATH)/bin/reasonrd"
 
 tools:
-	$(GO) install github.com/tycheg/reasonr-compiler/cmd/reasonr@$(COMPILER)
-	$(GO) install github.com/tycheg/reasonr-engine/cmd/reasonr-build@$(REASONR)
+	$(GO) install github.com/reasonr-lang/reasonr-compiler/cmd/reasonr@$(COMPILER)
+	$(GO) install github.com/reasonr-lang/reasonr-engine/cmd/reasonr-build@$(REASONR)
 
 fmt-check:
 	@out=$$(gofmt -l src); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
