@@ -2,11 +2,11 @@ name: ci
 
 on:
   push:
-    # A release candidate's branch, release-X.Y.Z-rc.N: the release's
-    # checks, against the other repositories at the candidate's version.
-    branches: [main, "release-*-rc.*"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "47 3 * * *" # the map's images
 
 jobs:
   test:
@@ -32,4 +32,27 @@ jobs:
       - name: test
         run: make test-race
       - name: the fareline-integrations image
+        run: make image
+
+  # The map's images (OSRM, Photon): a quarter of an hour on their data,
+  # which seldom changes — nightly, and when the data or their builds do.
+  maps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ] \
+            || ! git diff --quiet HEAD^ HEAD -- data src/osrm.Dockerfile src/photon.Dockerfile; then
+            echo maps=true >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v7
+        if: steps.diff.outputs.maps == 'true'
+        with:
+          go-version: "1.27.4"
+          cache-dependency-path: src/integrations/go.sum
+      - name: the map's images
+        if: steps.diff.outputs.maps == 'true'
         run: make images
