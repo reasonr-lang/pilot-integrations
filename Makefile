@@ -6,9 +6,9 @@ GO ?= go
 # native modules, which the standard reasonrd does not link).
 # PILOT_MODEL=<a checkout of pilot-model> takes another one.
 # reasonr from reasonr-compiler at COMPILER, reasonr-build from reasonr-engine at REASONR.
-COMPILER ?= v0.8.0
-REASONR ?= v0.8.0
-MODEL ?= v0.8.0
+COMPILER ?= v0.8.1
+REASONR ?= v0.8.1
+MODEL ?= v0.8.1
 PILOT_MODEL ?= .deps/pilot-model
 export PILOT_MODEL := $(abspath $(PILOT_MODEL))
 
@@ -38,7 +38,7 @@ PILOT_UI ?=
 # The integrations' image alone; images: the map's two too, from data/
 # (the nightly run, or a change of the map's data).
 image:
-	docker build -f src/Dockerfile -t fareline-integrations:0.8.0 .
+	docker build -f src/Dockerfile -t fareline-integrations:0.8.1 .
 
 .PHONY: all check deps tools fmt-check vet lint test test-race build images map photon pbx pbx-stop test-pbx
 
