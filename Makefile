@@ -34,6 +34,12 @@ EXT_IP ?= 127.0.0.1
 # A pilot-ui web build for the browser agent's test (TestBrowserAgent).
 PILOT_UI ?=
 
+.PHONY: image
+# The integrations' image alone; images: the map's two too, from data/
+# (the nightly run, or a change of the map's data).
+image:
+	docker build -f src/Dockerfile -t fareline-integrations:0.8.0 .
+
 .PHONY: all check deps tools fmt-check vet lint test test-race build images map photon pbx pbx-stop test-pbx
 
 all: check
@@ -74,8 +80,7 @@ build:
 # The fareline-integrations image: src/Dockerfile, the context is this
 # directory; fareline-osrm, OSRM with the graph of make map baked in; and
 # fareline-photon, Photon with the index of make photon baked in.
-images:
-	docker build -f src/Dockerfile -t fareline-integrations:0.8.0 .
+images: image
 	test -f data/austin.osrm.mldgr || $(MAKE) map
 	docker build -f src/osrm.Dockerfile -t fareline-osrm:0.7.10 data
 	test -d data/photon/photon_data || $(MAKE) photon
@@ -117,3 +122,12 @@ pbx-stop:
 test-pbx:
 	cd src/integrations && FREESWITCH=localhost:8021 FARELINE_ESL_PASSWORD=$(ESL_PASSWORD) \
 	  PILOT_UI=$(PILOT_UI) $(GO) test -count=1 -run 'TestTelephony|TestBrowserAgent' -v ./...
+
+# The stages of continuous delivery (reasonr-release): commit — the fast
+# checks, no service, run before every commit by .githooks/pre-commit
+# (git config core.hooksPath .githooks) and first in a release, every
+# repository at once; acceptance — the slower checks, against the
+# services (REASONR_TEST_*), after it.
+.PHONY: commit acceptance
+commit: check
+acceptance:
