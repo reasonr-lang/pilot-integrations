@@ -91,7 +91,7 @@ images: image
 # always answer (2026-12-26, 2026-12-28).
 map:
 	mkdir -p data
-	test -s data/austin.osm.pbf || { curl -fL --retry 5 --retry-all-errors --retry-delay 30 --connect-timeout 30 \
+	test -s data/austin.osm.pbf || { curl -fL --retry 10 --retry-all-errors --retry-delay 60 --connect-timeout 30 \
 	  -o data/austin.osm.pbf.part $(MAP_URL) && mv data/austin.osm.pbf.part data/austin.osm.pbf; }
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-extract -p /opt/car.lua /data/austin.osm.pbf
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-partition /data/austin.osrm

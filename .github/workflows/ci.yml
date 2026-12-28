@@ -54,7 +54,11 @@ jobs:
           go-version: "1.27.4"
           cache-dependency-path: src/integrations/go.sum
       # The downloads the images are built from, kept between nights: the
-      # map's source does not always answer.
+      # map's source does not always answer. They are kept by where they
+      # come from, so the rest of the Makefile changes without them.
+      - id: sources
+        if: steps.diff.outputs.maps == 'true'
+        run: echo "key=$(grep -E '^(MAP_URL|PHOTON_DUMP|PHOTON) ' Makefile | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         if: steps.diff.outputs.maps == 'true'
         with:
@@ -62,7 +66,7 @@ jobs:
             data/austin.osm.pbf
             data/photon/texas.jsonl
             data/photon/photon-*.jar
-          key: maps-${{ hashFiles('Makefile') }}
+          key: maps-${{ steps.sources.outputs.key }}
       - name: the map's images
         if: steps.diff.outputs.maps == 'true'
         run: make images
