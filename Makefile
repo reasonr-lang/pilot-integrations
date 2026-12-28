@@ -86,10 +86,13 @@ images: image
 	test -d data/photon/photon_data || $(MAKE) photon
 	docker build -f src/photon.Dockerfile -t fareline-photon:0.7.10 data/photon
 
-# The routing graph of the metro area in data/ for compose.yaml.
+# The routing graph of the metro area in data/ for compose.yaml. The
+# extract is downloaded once (CI keeps it in its cache): bbbike.org does not
+# always answer (2026-12-26, 2026-12-28).
 map:
 	mkdir -p data
-	curl -fL -o data/austin.osm.pbf $(MAP_URL)
+	test -s data/austin.osm.pbf || { curl -fL --retry 5 --retry-all-errors --retry-delay 30 --connect-timeout 30 \
+	  -o data/austin.osm.pbf.part $(MAP_URL) && mv data/austin.osm.pbf.part data/austin.osm.pbf; }
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-extract -p /opt/car.lua /data/austin.osm.pbf
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-partition /data/austin.osrm
 	docker run --rm -v "$(CURDIR)/data:/data" $(OSRM) osrm-customize /data/austin.osrm
